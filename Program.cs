@@ -1,15 +1,17 @@
-﻿
+
 using System;
 
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.Common;
 using OpenTK.Graphics.OpenGL4;
+using LateAgain.Graphics;
 
 namespace LateAgain;
 
 public class Game : GameWindow
 {
+    private ShaderProgram? shader;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -47,6 +49,14 @@ public class Game : GameWindow
         Console.WriteLine($"GPU Vendor: {vendor}");
         Console.WriteLine($"GPU Renderer: {renderer}");
         Console.WriteLine("==============================");
+
+        shader = new ShaderProgram(
+            "Shaders/vertex.glsl",
+            "Shaders/fragment.glsl"
+        );
+
+        shader.Use();
+        Console.WriteLine("Shader compiled and linked successfully!");
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -66,6 +76,13 @@ public class Game : GameWindow
 
         // Update the viewport when framebuffer size changes.
         GL.Viewport(0, 0, e.Width, e.Height);
+    }
+
+    protected override void OnUnload()
+    {
+        shader?.Dispose();
+
+        base.OnUnload();
     }
 }
 

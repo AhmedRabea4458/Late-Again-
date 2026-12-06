@@ -1,4 +1,4 @@
-
+﻿
 using System;
 
 using OpenTK.Mathematics;
@@ -16,6 +16,7 @@ public class Game : GameWindow
     private Geometry? linesGeometry;
     private Geometry? lineLoopGeometry;
     private Geometry? triangleFanGeometry;
+    private Geometry? ellipseGeometry;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -126,6 +127,20 @@ public class Game : GameWindow
              0.82f, -0.55f,      1.0f, 0.3f, 0.9f
         };
         triangleFanGeometry = new Geometry(triangleFanVertices, vertexCount: 5, attributes);
+        float[] ellipseVertices = Primitives2D.GenerateEllipseVertices(
+    center: new Vector2(0f, 0f),
+    radiusX: 180,
+    radiusY: 100,
+    color: new Vector3(1f, 0.8f, 0.2f),
+    viewportWidth: FramebufferSize.X,
+    viewportHeight: FramebufferSize.Y
+);
+
+ellipseGeometry = new Geometry(
+    ellipseVertices,
+    ellipseVertices.Length / 5,
+    attributes
+);
 
         Console.WriteLine("Shader compiled and linked, and primitive test geometries initialized.");
     }
@@ -143,6 +158,7 @@ public class Game : GameWindow
         linesGeometry?.Draw(PrimitiveType.Lines);
         lineLoopGeometry?.Draw(PrimitiveType.LineLoop);
         triangleFanGeometry?.Draw(PrimitiveType.TriangleFan);
+        ellipseGeometry?.Draw(PrimitiveType.Points);
 
         // Display the rendered frame.
         SwapBuffers();
@@ -163,6 +179,7 @@ public class Game : GameWindow
         lineLoopGeometry?.Dispose();
         triangleFanGeometry?.Dispose();
         shader?.Dispose();
+        ellipseGeometry?.Dispose();
 
         base.OnUnload();
     }

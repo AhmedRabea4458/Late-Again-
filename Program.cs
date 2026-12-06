@@ -12,7 +12,10 @@ namespace LateAgain;
 public class Game : GameWindow
 {
     private ShaderProgram? shader;
-    private Geometry? triangleGeometry;
+    private Geometry? trianglesGeometry;
+    private Geometry? linesGeometry;
+    private Geometry? lineLoopGeometry;
+    private Geometry? triangleFanGeometry;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -56,14 +59,6 @@ public class Game : GameWindow
             "Shaders/fragment.glsl"
         );
 
-        float[] triangleVertices =
-        {
-            // Position (x, y)   // Color (r, g, b)
-            -0.5f, -0.5f,        1.0f, 0.0f, 0.0f, // Bottom-left: Red
-             0.5f, -0.5f,        0.0f, 1.0f, 0.0f, // Bottom-right: Green
-             0.0f,  0.5f,        0.0f, 0.0f, 1.0f  // Top: Blue
-        };
-
         int stride = 5 * sizeof(float);
         VertexAttribute[] attributes =
         {
@@ -83,11 +78,56 @@ public class Game : GameWindow
                 offset: 2 * sizeof(float))
         };
 
-        triangleGeometry = new Geometry();
-        triangleGeometry.UploadData(triangleVertices, vertexCount: 3);
-        triangleGeometry.ConfigureAttributes(attributes);
+        // Top-left quadrant: two independent triangles (6 vertices).
+        float[] trianglesVertices =
+        {
+            // Position (x, y)   // Color (r, g, b)
+            -0.85f,  0.25f,      1.0f, 0.2f, 0.2f,
+            -0.55f,  0.25f,      1.0f, 0.8f, 0.2f,
+            -0.70f,  0.75f,      1.0f, 0.5f, 0.2f,
 
-        Console.WriteLine("Shader compiled and linked, and triangle geometry initialized.");
+            -0.45f,  0.25f,      0.2f, 0.8f, 1.0f,
+            -0.15f,  0.25f,      0.2f, 0.4f, 1.0f,
+            -0.30f,  0.75f,      0.6f, 0.9f, 1.0f
+        };
+        trianglesGeometry = new Geometry(trianglesVertices, vertexCount: 6, attributes);
+
+        // Top-right quadrant: two independent line segments (4 vertices).
+        float[] linesVertices =
+        {
+            // Position (x, y)   // Color (r, g, b)
+             0.20f,  0.70f,      1.0f, 1.0f, 0.2f,
+             0.80f,  0.70f,      1.0f, 0.4f, 0.2f,
+
+             0.20f,  0.35f,      0.2f, 1.0f, 0.6f,
+             0.80f,  0.35f,      0.2f, 0.8f, 1.0f
+        };
+        linesGeometry = new Geometry(linesVertices, vertexCount: 4, attributes);
+
+        // Bottom-left quadrant: closed rectangle outline using LineLoop (4 vertices).
+        float[] lineLoopVertices =
+        {
+            // Position (x, y)   // Color (r, g, b)
+            -0.80f, -0.20f,      1.0f, 0.3f, 0.8f,
+            -0.20f, -0.20f,      0.3f, 1.0f, 0.9f,
+            -0.20f, -0.80f,      0.3f, 0.6f, 1.0f,
+            -0.80f, -0.80f,      1.0f, 0.9f, 0.3f
+        };
+        lineLoopGeometry = new Geometry(lineLoopVertices, vertexCount: 4, attributes);
+
+        // Bottom-right quadrant: filled fan shape using TriangleFan (1 center + 4 outer vertices).
+        float[] triangleFanVertices =
+        {
+            // Position (x, y)   // Color (r, g, b)
+             0.50f, -0.75f,      1.0f, 1.0f, 1.0f, // Center
+             0.18f, -0.55f,      1.0f, 0.2f, 0.2f,
+             0.35f, -0.20f,      0.2f, 1.0f, 0.2f,
+             0.65f, -0.20f,      0.2f, 0.4f, 1.0f,
+             0.82f, -0.55f,      1.0f, 0.3f, 0.9f
+        };
+        triangleFanGeometry = new Geometry(triangleFanVertices, vertexCount: 5, attributes);
+
+        Console.WriteLine("Shader compiled and linked, and primitive test geometries initialized.");
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -97,9 +137,12 @@ public class Game : GameWindow
         // Clear the screen.
         GL.Clear(ClearBufferMask.ColorBufferBit);
 
-        // Bind shader and draw the triangle geometry.
+        // Bind shader and draw all four primitive geometries.
         shader?.Use();
-        triangleGeometry?.Draw();
+        trianglesGeometry?.Draw(PrimitiveType.Triangles);
+        linesGeometry?.Draw(PrimitiveType.Lines);
+        lineLoopGeometry?.Draw(PrimitiveType.LineLoop);
+        triangleFanGeometry?.Draw(PrimitiveType.TriangleFan);
 
         // Display the rendered frame.
         SwapBuffers();
@@ -115,7 +158,10 @@ public class Game : GameWindow
 
     protected override void OnUnload()
     {
-        triangleGeometry?.Dispose();
+        trianglesGeometry?.Dispose();
+        linesGeometry?.Dispose();
+        lineLoopGeometry?.Dispose();
+        triangleFanGeometry?.Dispose();
         shader?.Dispose();
 
         base.OnUnload();

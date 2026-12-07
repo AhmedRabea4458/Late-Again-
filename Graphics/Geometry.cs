@@ -83,6 +83,51 @@ public readonly record struct VertexAttribute
 }
 
 /// <summary>
+/// Shared definition for the interleaved Position (X, Y) + RGB Color (R, G, B) vertex layout.
+/// </summary>
+public static class PositionColorLayout
+{
+    public const int PositionComponentCount = 2;
+    public const int ColorComponentCount = 3;
+    public const int FloatsPerVertex = PositionComponentCount + ColorComponentCount;
+    public const int StrideInBytes = FloatsPerVertex * sizeof(float);
+
+    public static IReadOnlyList<VertexAttribute> Attributes { get; } = new VertexAttribute[]
+    {
+        new VertexAttribute(
+            location: 0,
+            componentCount: PositionComponentCount,
+            type: VertexAttribPointerType.Float,
+            normalized: false,
+            stride: StrideInBytes,
+            offset: 0),
+        new VertexAttribute(
+            location: 1,
+            componentCount: ColorComponentCount,
+            type: VertexAttribPointerType.Float,
+            normalized: false,
+            stride: StrideInBytes,
+            offset: PositionComponentCount * sizeof(float))
+    };
+
+    public static int GetVertexCount(float[] vertices)
+    {
+        ArgumentNullException.ThrowIfNull(vertices);
+        return vertices.Length / FloatsPerVertex;
+    }
+
+    public static void AppendVertex(List<float> vertices, float x, float y, OpenTK.Mathematics.Vector3 color)
+    {
+        ArgumentNullException.ThrowIfNull(vertices);
+        vertices.Add(x);
+        vertices.Add(y);
+        vertices.Add(color.X);
+        vertices.Add(color.Y);
+        vertices.Add(color.Z);
+    }
+}
+
+/// <summary>
 /// Manages an OpenGL VAO/VBO pair, vertex data upload, attribute layout, and drawing.
 /// </summary>
 public sealed class Geometry : IDisposable

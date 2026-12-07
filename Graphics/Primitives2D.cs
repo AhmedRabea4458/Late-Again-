@@ -44,12 +44,7 @@ public static class Primitives2D
             float ndcX = center.X + (2f * px / viewportWidth);
             float ndcY = center.Y + (2f * py / viewportHeight);
 
-            vertices.Add(ndcX);
-            vertices.Add(ndcY);
-
-            vertices.Add(color.X);
-            vertices.Add(color.Y);
-            vertices.Add(color.Z);
+            PositionColorLayout.AppendVertex(vertices, ndcX, ndcY, color);
         }
 
         void PlotSymmetricPoints(int px, int py)

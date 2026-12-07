@@ -1,4 +1,4 @@
-﻿
+
 using System;
 
 using OpenTK.Mathematics;
@@ -60,24 +60,7 @@ public class Game : GameWindow
             "Shaders/fragment.glsl"
         );
 
-        int stride = 5 * sizeof(float);
-        VertexAttribute[] attributes =
-        {
-            new VertexAttribute(
-                location: 0,
-                componentCount: 2,
-                type: VertexAttribPointerType.Float,
-                normalized: false,
-                stride: stride,
-                offset: 0),
-            new VertexAttribute(
-                location: 1,
-                componentCount: 3,
-                type: VertexAttribPointerType.Float,
-                normalized: false,
-                stride: stride,
-                offset: 2 * sizeof(float))
-        };
+        var attributes = PositionColorLayout.Attributes;
 
         // Top-left quadrant: two independent triangles (6 vertices).
         float[] trianglesVertices =
@@ -138,7 +121,7 @@ public class Game : GameWindow
 
 ellipseGeometry = new Geometry(
     ellipseVertices,
-    ellipseVertices.Length / 5,
+    PositionColorLayout.GetVertexCount(ellipseVertices),
     attributes
 );
 

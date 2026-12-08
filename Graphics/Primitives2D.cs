@@ -36,12 +36,75 @@ public static class Primitives2D
         BufferUsageHint usage = BufferUsageHint.StaticDraw)
     {
         float[] vertices = GenerateLineVertices(startPosition, endPosition, color);
-        return new Geometry(
+        return CreateGeometry(vertices, usage);
+    }
+
+    /// <summary>
+    /// Generates interleaved Position (X, Y) and RGB Color (R, G, B) vertex data for a 2D filled or outlined circle.
+    /// </summary>
+    public static float[] GenerateCircleVertices(
+        Vector2 center,
+        float radius,
+        Vector3 color,
+        int segments = 32,
+        bool filled = true)
+    {
+        ValidateFinite(center, nameof(center));
+
+        if (!float.IsFinite(radius) || radius <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(radius), "Circle radius must be positive and finite.");
+
+        ValidateFinite(color, nameof(color));
+
+        if (segments < 3)
+            throw new ArgumentOutOfRangeException(nameof(segments), "Circle must have at least 3 segments.");
+
+        int vertexCount = filled ? segments + 2 : segments;
+        var vertices = new List<float>(PositionColorLayout.FloatsPerVertex * vertexCount);
+
+        if (filled)
+            PositionColorLayout.AppendVertex(vertices, center.X, center.Y, color);
+
+        // Filled circles repeat the first perimeter vertex to close the TriangleFan; outlined circles use LineLoop.
+        int perimeterPointCount = filled ? segments + 1 : segments;
+        for (int i = 0; i < perimeterPointCount; i++)
+        {
+            double angle = (2.0 * Math.PI * (i % segments)) / segments;
+            float x = center.X + radius * (float)Math.Cos(angle);
+            float y = center.Y + radius * (float)Math.Sin(angle);
+            PositionColorLayout.AppendVertex(vertices, x, y, color);
+        }
+
+        return vertices.ToArray();
+    }
+
+    /// <summary>
+    /// Returns the OpenGL primitive type matching circle vertex data generated for the specified fill mode.
+    /// </summary>
+    public static PrimitiveType GetCirclePrimitiveType(bool filled = true) =>
+        filled ? PrimitiveType.TriangleFan : PrimitiveType.LineLoop;
+
+    /// <summary>
+    /// Creates a reusable <see cref="Geometry"/> instance for a 2D filled or outlined circle using the shared vertex layout.
+    /// </summary>
+    public static Geometry CreateCircle(
+        Vector2 center,
+        float radius,
+        Vector3 color,
+        int segments = 32,
+        bool filled = true,
+        BufferUsageHint usage = BufferUsageHint.StaticDraw)
+    {
+        float[] vertices = GenerateCircleVertices(center, radius, color, segments, filled);
+        return CreateGeometry(vertices, usage);
+    }
+
+    private static Geometry CreateGeometry(float[] vertices, BufferUsageHint usage) =>
+        new Geometry(
             vertices,
             PositionColorLayout.GetVertexCount(vertices),
             PositionColorLayout.Attributes,
             usage);
-    }
 
     private static void ValidateFinite(Vector2 value, string paramName)
     {

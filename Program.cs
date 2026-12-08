@@ -20,6 +20,10 @@ public class Game : GameWindow
     private Geometry? horizontalLineGeometry;
     private Geometry? verticalLineGeometry;
     private Geometry? diagonalLineGeometry;
+    private Geometry? filledCircleGeometry;
+    private Geometry? outlinedCircleGeometry;
+    private Geometry? lowSegmentCircleGeometry;
+    private Geometry? highSegmentCircleGeometry;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -145,6 +149,36 @@ ellipseGeometry = new Geometry(
             color: new Vector3(0.0f, 0.0f, 1.0f)
         );
 
+        // Reusable circle geometry tests: filled/outlined, varied centers, radii, colors, and segment counts.
+        filledCircleGeometry = Primitives2D.CreateCircle(
+            center: new Vector2(-0.55f, 0.50f),
+            radius: 0.18f,
+            color: new Vector3(0.95f, 0.35f, 0.25f),
+            segments: 36,
+            filled: true
+        );
+        outlinedCircleGeometry = Primitives2D.CreateCircle(
+            center: new Vector2(0.55f, 0.50f),
+            radius: 0.22f,
+            color: new Vector3(0.25f, 0.90f, 0.85f),
+            segments: 24,
+            filled: false
+        );
+        lowSegmentCircleGeometry = Primitives2D.CreateCircle(
+            center: new Vector2(-0.55f, -0.50f),
+            radius: 0.14f,
+            color: new Vector3(1.0f, 0.85f, 0.20f),
+            segments: 12,
+            filled: false
+        );
+        highSegmentCircleGeometry = Primitives2D.CreateCircle(
+            center: new Vector2(0.55f, -0.50f),
+            radius: 0.15f,
+            color: new Vector3(0.55f, 0.35f, 0.95f),
+            segments: 48,
+            filled: true
+        );
+
         Console.WriteLine("Shader compiled and linked, and primitive test geometries initialized.");
     }
 
@@ -165,6 +199,10 @@ ellipseGeometry = new Geometry(
         horizontalLineGeometry?.Draw(PrimitiveType.Lines);
         verticalLineGeometry?.Draw(PrimitiveType.Lines);
         diagonalLineGeometry?.Draw(PrimitiveType.Lines);
+        filledCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: true));
+        outlinedCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: false));
+        lowSegmentCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: false));
+        highSegmentCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: true));
 
         // Display the rendered frame.
         SwapBuffers();
@@ -189,6 +227,10 @@ ellipseGeometry = new Geometry(
         horizontalLineGeometry?.Dispose();
         verticalLineGeometry?.Dispose();
         diagonalLineGeometry?.Dispose();
+        filledCircleGeometry?.Dispose();
+        outlinedCircleGeometry?.Dispose();
+        lowSegmentCircleGeometry?.Dispose();
+        highSegmentCircleGeometry?.Dispose();
 
         base.OnUnload();
     }

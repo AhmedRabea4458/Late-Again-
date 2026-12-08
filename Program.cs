@@ -17,6 +17,9 @@ public class Game : GameWindow
     private Geometry? lineLoopGeometry;
     private Geometry? triangleFanGeometry;
     private Geometry? ellipseGeometry;
+    private Geometry? horizontalLineGeometry;
+    private Geometry? verticalLineGeometry;
+    private Geometry? diagonalLineGeometry;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -125,6 +128,23 @@ ellipseGeometry = new Geometry(
     attributes
 );
 
+        // Reusable line geometry tests: horizontal (red), vertical (green), diagonal (blue).
+        horizontalLineGeometry = Primitives2D.CreateLine(
+            startPosition: new Vector2(-0.8f, 0.0f),
+            endPosition: new Vector2(0.8f, 0.0f),
+            color: new Vector3(1.0f, 0.0f, 0.0f)
+        );
+        verticalLineGeometry = Primitives2D.CreateLine(
+            startPosition: new Vector2(0.0f, -0.8f),
+            endPosition: new Vector2(0.0f, 0.8f),
+            color: new Vector3(0.0f, 1.0f, 0.0f)
+        );
+        diagonalLineGeometry = Primitives2D.CreateLine(
+            startPosition: new Vector2(-0.7f, -0.7f),
+            endPosition: new Vector2(0.7f, 0.7f),
+            color: new Vector3(0.0f, 0.0f, 1.0f)
+        );
+
         Console.WriteLine("Shader compiled and linked, and primitive test geometries initialized.");
     }
 
@@ -142,6 +162,9 @@ ellipseGeometry = new Geometry(
         lineLoopGeometry?.Draw(PrimitiveType.LineLoop);
         triangleFanGeometry?.Draw(PrimitiveType.TriangleFan);
         ellipseGeometry?.Draw(PrimitiveType.Points);
+        horizontalLineGeometry?.Draw(PrimitiveType.Lines);
+        verticalLineGeometry?.Draw(PrimitiveType.Lines);
+        diagonalLineGeometry?.Draw(PrimitiveType.Lines);
 
         // Display the rendered frame.
         SwapBuffers();
@@ -163,6 +186,9 @@ ellipseGeometry = new Geometry(
         triangleFanGeometry?.Dispose();
         shader?.Dispose();
         ellipseGeometry?.Dispose();
+        horizontalLineGeometry?.Dispose();
+        verticalLineGeometry?.Dispose();
+        diagonalLineGeometry?.Dispose();
 
         base.OnUnload();
     }

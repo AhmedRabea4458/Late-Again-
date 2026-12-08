@@ -1,12 +1,59 @@
 
 using System;
 using System.Collections.Generic;
+using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 
 namespace LateAgain.Graphics;
 
 public static class Primitives2D
 {
+    /// <summary>
+    /// Generates interleaved Position (X, Y) and RGB Color (R, G, B) vertex data for a 2D line segment.
+    /// </summary>
+    public static float[] GenerateLineVertices(
+        Vector2 startPosition,
+        Vector2 endPosition,
+        Vector3 color)
+    {
+        ValidateFinite(startPosition, nameof(startPosition));
+        ValidateFinite(endPosition, nameof(endPosition));
+        ValidateFinite(color, nameof(color));
+
+        var vertices = new List<float>(PositionColorLayout.FloatsPerVertex * 2);
+        PositionColorLayout.AppendVertex(vertices, startPosition.X, startPosition.Y, color);
+        PositionColorLayout.AppendVertex(vertices, endPosition.X, endPosition.Y, color);
+        return vertices.ToArray();
+    }
+
+    /// <summary>
+    /// Creates a reusable <see cref="Geometry"/> instance for a 2D line segment using the shared vertex layout.
+    /// </summary>
+    public static Geometry CreateLine(
+        Vector2 startPosition,
+        Vector2 endPosition,
+        Vector3 color,
+        BufferUsageHint usage = BufferUsageHint.StaticDraw)
+    {
+        float[] vertices = GenerateLineVertices(startPosition, endPosition, color);
+        return new Geometry(
+            vertices,
+            PositionColorLayout.GetVertexCount(vertices),
+            PositionColorLayout.Attributes,
+            usage);
+    }
+
+    private static void ValidateFinite(Vector2 value, string paramName)
+    {
+        if (!float.IsFinite(value.X) || !float.IsFinite(value.Y))
+            throw new ArgumentException("Coordinates must be finite.", paramName);
+    }
+
+    private static void ValidateFinite(Vector3 value, string paramName)
+    {
+        if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) || !float.IsFinite(value.Z))
+            throw new ArgumentException("Color components must be finite.", paramName);
+    }
     
     public static float[] GenerateEllipseVertices(
         Vector2 center,

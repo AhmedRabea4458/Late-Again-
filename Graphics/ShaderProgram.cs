@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
 
 namespace LateAgain.Graphics;
 
 public class ShaderProgram : IDisposable
 {
+    // Uniform locations are resolved once and reused for every later upload.
+    private readonly Dictionary<string, int> _uniformLocations = new();
+
     public int Handle { get; private set; }
 
     public ShaderProgram(string vertexPath, string fragmentPath)
@@ -112,6 +117,32 @@ public class ShaderProgram : IDisposable
         GL.UseProgram(Handle);
     }
 
+    public void SetMatrix3(string name, Matrix3 matrix)
+    {
+        if (Handle == 0)
+            throw new ObjectDisposedException(nameof(ShaderProgram));
+
+        int location = GetUniformLocation(name);
+
+        GL.UniformMatrix3(location, transpose: false, ref matrix);
+    }
+
+    private int GetUniformLocation(string name)
+    {
+        if (_uniformLocations.TryGetValue(name, out int location))
+            return location;
+
+        location = GL.GetUniformLocation(Handle, name);
+
+        if (location < 0)
+            throw new Exception(
+                $"Uniform '{name}' was not found in the shader program."
+            );
+
+        _uniformLocations[name] = location;
+        return location;
+    }
+
     public void Dispose()
     {
         if (Handle != 0)
@@ -119,6 +150,8 @@ public class ShaderProgram : IDisposable
             GL.DeleteProgram(Handle);
             Handle = 0;
         }
+
+        _uniformLocations.Clear();
 
         GC.SuppressFinalize(this);
     }

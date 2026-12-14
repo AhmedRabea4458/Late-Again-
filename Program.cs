@@ -24,6 +24,14 @@ public class Game : GameWindow
     private Geometry? outlinedCircleGeometry;
     private Geometry? lowSegmentCircleGeometry;
     private Geometry? highSegmentCircleGeometry;
+
+    // M2-02: model matrices uploaded to the uModel uniform before each draw.
+    private const string ModelMatrixUniformName = "uModel";
+
+    private Matrix3 identityMatrix = Matrix3.Identity;
+    private Matrix3 translationDemoMatrix = Matrix3.Identity;
+    private Matrix3 rotationDemoMatrix = Matrix3.Identity;
+    private Matrix3 scaleDemoMatrix = Matrix3.Identity;
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
@@ -179,7 +187,31 @@ ellipseGeometry = new Geometry(
             filled: true
         );
 
+        // M2-02: model matrices for the shader integration.
+        identityMatrix = Matrix3.Identity;
+
+        // Translation demo: the purple filled circle moves down-right by (0.25, -0.30).
+        translationDemoMatrix = Transform2D.Translation(0.25f, -0.30f);
+
+        // Rotation demo: the rectangle outline turns 15 degrees counter-clockwise around its center.
+        rotationDemoMatrix = Transform2D.Around(
+            new Vector2(-0.50f, -0.50f),
+            Transform2D.Rotation(MathF.PI / 12f)
+        );
+
+        // Scale demo: the yellow outlined circle grows 1.7x around its own center.
+        scaleDemoMatrix = Transform2D.Around(
+            new Vector2(-0.55f, -0.50f),
+            Transform2D.Scale(1.7f)
+        );
+
+        // Resolve (and cache) uModel now so a missing uniform fails fast at load time.
+        // The program must be current before any uniform upload, or GL raises INVALID_OPERATION.
+        shader?.Use();
+        shader?.SetMatrix3(ModelMatrixUniformName, identityMatrix);
+
         Console.WriteLine("Shader compiled and linked, and primitive test geometries initialized.");
+        Console.WriteLine($"Uniform '{ModelMatrixUniformName}' resolved and ready for uploads.");
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -190,10 +222,18 @@ ellipseGeometry = new Geometry(
         GL.Clear(ClearBufferMask.ColorBufferBit);
 
         // Bind shader and draw all four primitive geometries.
+        // A model matrix is uploaded before every draw; unchanged geometry uses identity.
         shader?.Use();
+
+        shader?.SetMatrix3(ModelMatrixUniformName, identityMatrix);
         trianglesGeometry?.Draw(PrimitiveType.Triangles);
         linesGeometry?.Draw(PrimitiveType.Lines);
+
+        // Rotation demo: rectangle outline rotated 15 degrees around its center.
+        shader?.SetMatrix3(ModelMatrixUniformName, rotationDemoMatrix);
         lineLoopGeometry?.Draw(PrimitiveType.LineLoop);
+
+        shader?.SetMatrix3(ModelMatrixUniformName, identityMatrix);
         triangleFanGeometry?.Draw(PrimitiveType.TriangleFan);
         ellipseGeometry?.Draw(PrimitiveType.Points);
         horizontalLineGeometry?.Draw(PrimitiveType.Lines);
@@ -201,7 +241,13 @@ ellipseGeometry = new Geometry(
         diagonalLineGeometry?.Draw(PrimitiveType.Lines);
         filledCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: true));
         outlinedCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: false));
+
+        // Scale demo: yellow outlined circle scaled 1.7x around its own center.
+        shader?.SetMatrix3(ModelMatrixUniformName, scaleDemoMatrix);
         lowSegmentCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: false));
+
+        // Translation demo: purple filled circle shifted down-right.
+        shader?.SetMatrix3(ModelMatrixUniformName, translationDemoMatrix);
         highSegmentCircleGeometry?.Draw(Primitives2D.GetCirclePrimitiveType(filled: true));
 
         // Display the rendered frame.

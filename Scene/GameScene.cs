@@ -110,6 +110,7 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly PlayerInputController _playerInput;
     private readonly PlayerController _playerController;
     private readonly TeacherController _teacherController;
+    private readonly SuspicionController _suspicionController;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
@@ -117,6 +118,8 @@ public sealed class GameScene : IUpdatable, IDisposable
     public PlayerInputController PlayerInput => _playerInput;
     public PlayerController PlayerController => _playerController;
     public TeacherController TeacherController => _teacherController;
+    public SuspicionController SuspicionController => _suspicionController;
+    public float Suspicion => _suspicionController.Suspicion;
 
     public Vector2 PlayerPosition
     {
@@ -160,12 +163,14 @@ public sealed class GameScene : IUpdatable, IDisposable
 
     public GameScene(
         PlayerInputController? playerInput = null,
-        CollisionService? collisionService = null)
+        CollisionService? collisionService = null,
+        GameStateManager? gameStateManager = null)
     {
         _collisionService = collisionService ?? new CollisionService();
         _playerInput = playerInput ?? new PlayerInputController();
         _playerController = new PlayerController(_playerInput, _collisionService);
         _teacherController = new TeacherController();
+        _suspicionController = new SuspicionController(_playerController, _teacherController, gameStateManager);
 
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
@@ -182,6 +187,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         RegisterUpdatable(_targetBeaconRenderer);
         RegisterUpdatable(_playerController);
         RegisterUpdatable(_teacherController);
+        RegisterUpdatable(_suspicionController);
     }
 
     public void RegisterUpdatable(IUpdatable updatable)

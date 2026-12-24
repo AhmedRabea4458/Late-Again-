@@ -160,7 +160,7 @@ public class Game : GameWindow
         shader.Use();
         shader.SetMatrix3(GameScene.ModelUniformName, Matrix3.Identity);
 
-        scene = new GameScene();
+        scene = new GameScene(gameStateManager: StateManager);
         RegisterUpdatable(scene);
 
         // Temporary dummy start until Main Menu UI is implemented.
@@ -179,7 +179,14 @@ public class Game : GameWindow
 
         if (scene is not null)
         {
-            scene.PlayerInput.Update(KeyboardState, MouseState, ClientSize);
+            if (CanUpdate)
+            {
+                scene.PlayerInput.Update(KeyboardState, MouseState, ClientSize);
+            }
+            else
+            {
+                scene.PlayerInput.Clear();
+            }
         }
 
         UpdateScene(deltaTime);

@@ -106,12 +106,34 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly ChairRenderer _chairRenderer;
     private readonly PlayerRenderer _playerRenderer;
     private readonly TeacherRenderer _teacherRenderer;
+    private readonly CollisionService _collisionService;
+    private readonly PlayerInputController _playerInput;
+    private readonly PlayerController _playerController;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
 
-    public Vector2 PlayerPosition { get; set; } = ClassroomLayout.PlayerStartPosition;
-    public float PlayerFacingSign { get; set; } = 1f;
+    public PlayerInputController PlayerInput => _playerInput;
+    public PlayerController PlayerController => _playerController;
+
+    public Vector2 PlayerPosition
+    {
+        get => _playerController.Position;
+        set => _playerController.Position = value;
+    }
+
+    public Vector2 PlayerFacingDirection => _playerController.FacingDirection;
+
+    public float PlayerFacingSign
+    {
+        get => _playerController.FacingSign;
+        set => _playerController.FacingSign = value;
+    }
+
+    /// <summary>
+    /// Gets whether the player is currently crouching (exposed for rendering and future teacher detection).
+    /// </summary>
+    public bool IsPlayerCrouching => _playerController.IsCrouching;
 
     public Vector2 TeacherPosition { get; set; } = ClassroomLayout.TeacherStartPosition;
     public Vector2 TeacherFacingDirection { get; set; } = ClassroomLayout.TeacherInitialFacing;
@@ -120,8 +142,14 @@ public sealed class GameScene : IUpdatable, IDisposable
     public IReadOnlyList<ChairPlacement> Chairs => ClassroomLayout.Chairs;
     public ChairPlacement TargetChair => ClassroomLayout.TargetChair;
 
-    public GameScene()
+    public GameScene(
+        PlayerInputController? playerInput = null,
+        CollisionService? collisionService = null)
     {
+        _collisionService = collisionService ?? new CollisionService();
+        _playerInput = playerInput ?? new PlayerInputController();
+        _playerController = new PlayerController(_playerInput, _collisionService);
+
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
         _wallClockRenderer = new WallClockRenderer(ClassroomLayout.WallClockPosition);
@@ -131,10 +159,11 @@ public sealed class GameScene : IUpdatable, IDisposable
         _playerRenderer = new PlayerRenderer();
         _teacherRenderer = new TeacherRenderer();
 
-        // M2-05: three independently animated scene objects at distinguishable speeds.
+        // M2-05 / M4: animated scene objects and player controller updated via IUpdatable.
         RegisterUpdatable(_windowCloudRenderer);
         RegisterUpdatable(_wallClockRenderer);
         RegisterUpdatable(_targetBeaconRenderer);
+        RegisterUpdatable(_playerController);
     }
 
     public void RegisterUpdatable(IUpdatable updatable)
@@ -200,11 +229,11 @@ public sealed class GameScene : IUpdatable, IDisposable
         if (TeacherPosition.Y >= PlayerPosition.Y)
         {
             _teacherRenderer.Render(shader, TeacherPosition, TeacherFacingDirection);
-            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign);
+            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign, isCrouching: IsPlayerCrouching);
         }
         else
         {
-            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign);
+            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign, isCrouching: IsPlayerCrouching);
             _teacherRenderer.Render(shader, TeacherPosition, TeacherFacingDirection);
         }
 

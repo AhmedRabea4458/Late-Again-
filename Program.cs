@@ -163,6 +163,9 @@ public class Game : GameWindow
         scene = new GameScene();
         RegisterUpdatable(scene);
 
+        // Temporary dummy start until Main Menu UI is implemented.
+        StateManager.StartGame();
+
         Console.WriteLine("Shader compiled and linked, and classroom GameScene initialized.");
     }
 
@@ -173,6 +176,11 @@ public class Game : GameWindow
         // OpenTK's FrameEventArgs.Time reports elapsed time since the last update in seconds.
         float deltaTime = ComputeDeltaTimeSeconds(args.Time);
         LastDeltaTime = deltaTime;
+
+        if (scene is not null)
+        {
+            scene.PlayerInput.Update(KeyboardState, MouseState, ClientSize);
+        }
 
         UpdateScene(deltaTime);
     }

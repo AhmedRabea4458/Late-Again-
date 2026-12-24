@@ -19,6 +19,14 @@ public readonly record struct AxisAlignedBox(Vector2 Min, Vector2 Max)
     public bool Contains(Vector2 point) =>
         point.X >= Min.X && point.X <= Max.X &&
         point.Y >= Min.Y && point.Y <= Max.Y;
+
+    /// <summary>
+    /// Returns <see langword="true"/> when two boxes have a non-zero interior overlap
+    /// (flush edge contact alone does not count as penetration).
+    /// </summary>
+    public bool Intersects(AxisAlignedBox other) =>
+        Min.X < other.Max.X && Max.X > other.Min.X &&
+        Min.Y < other.Max.Y && Max.Y > other.Min.Y;
 }
 
 /// <summary>
@@ -52,6 +60,13 @@ public readonly record struct ChairPlacement(
 {
     public AxisAlignedBox Bounds => new(Position - (Size * 0.5f), Position + (Size * 0.5f));
 }
+
+/// <summary>
+/// Read-only world-space collision rectangle for a solid classroom obstacle (M3-10).
+/// </summary>
+/// <param name="Id">Unique logical identifier from the classroom layout.</param>
+/// <param name="Bounds">Axis-aligned blocking rectangle in world coordinates.</param>
+public readonly record struct ObstacleBounds(string Id, AxisAlignedBox Bounds);
 
 /// <summary>
 /// Defines the classroom world coordinate convention, fixed architectural bounds,
@@ -131,6 +146,16 @@ public static class ClassroomLayout
     /// </summary>
     public static Vector2 TeacherInitialFacing { get; } = new(-1.0f, 0.0f);
 
+    /// <summary>
+    /// Half-width and half-height of the player's axis-aligned collision footprint in world units (M3-09, M3-10).
+    /// </summary>
+    public static Vector2 PlayerCollisionHalfExtents { get; } = new(0.036f, 0.050f);
+
+    /// <summary>
+    /// Full width and height of the player's axis-aligned collision footprint in world units.
+    /// </summary>
+    public static Vector2 PlayerCollisionSize => PlayerCollisionHalfExtents * 2f;
+
     public static Vector2 StudentDeskSize { get; } = new(0.20f, 0.12f);
     public static Vector2 TeacherDeskSize { get; } = new(0.22f, 0.14f);
     public static Vector2 StudentChairSize { get; } = new(0.11f, 0.12f);
@@ -167,6 +192,34 @@ public static class ClassroomLayout
     /// Gets the designated empty target chair that wins the round when reached.
     /// </summary>
     public static ChairPlacement TargetChair { get; } = Chairs[Chairs.Count - 1];
+
+    /// <summary>
+    /// Gets the read-only solid classroom obstacles (all teacher/student desks and non-target chairs).
+    /// The empty <see cref="TargetChair"/> is intentionally excluded so the player can reach it.
+    /// </summary>
+    public static IReadOnlyList<ObstacleBounds> Obstacles { get; } = BuildObstacles();
+
+    private static ObstacleBounds[] BuildObstacles()
+    {
+        var list = new List<ObstacleBounds>(Desks.Count + Chairs.Count - 1);
+
+        for (int i = 0; i < Desks.Count; i++)
+        {
+            DeskPlacement desk = Desks[i];
+            list.Add(new ObstacleBounds(desk.Id, desk.Bounds));
+        }
+
+        for (int i = 0; i < Chairs.Count; i++)
+        {
+            ChairPlacement chair = Chairs[i];
+            if (!chair.IsTarget)
+            {
+                list.Add(new ObstacleBounds(chair.Id, chair.Bounds));
+            }
+        }
+
+        return list.ToArray();
+    }
 
     /// <summary>
     /// Converts window client-space pixel coordinates (origin at top-left, +X right, +Y down)

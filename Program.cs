@@ -16,25 +16,44 @@ public class Game : GameWindow
     public const float MaxDeltaTimeSeconds = 0.1f;
 
     private readonly List<IUpdatable> updatables = new();
-    private bool isPaused;
 
     private ShaderProgram? shader;
     private GameScene? scene;
 
     /// <summary>
-    /// Gets or sets whether gameplay is paused. When <see langword="true"/>, time-dependent scene updates stop
-    /// while rendering continues without mutating state.
+    /// Gets the centralized state manager controlling the game lifecycle and valid transitions.
+    /// </summary>
+    public GameStateManager StateManager { get; } = new();
+
+    /// <summary>
+    /// Gets the current high-level game state.
+    /// </summary>
+    public GameState CurrentState => StateManager.CurrentState;
+
+    /// <summary>
+    /// Gets or sets whether gameplay is paused via <see cref="StateManager"/>.
+    /// When <see langword="true"/>, time-dependent scene updates stop while rendering continues without mutating state.
     /// </summary>
     public bool IsPaused
     {
-        get => isPaused;
-        set => isPaused = value;
+        get => StateManager.CurrentState == GameState.Paused;
+        set
+        {
+            if (value)
+            {
+                StateManager.PauseGame();
+            }
+            else
+            {
+                StateManager.ResumeGame();
+            }
+        }
     }
 
     /// <summary>
     /// Gets whether time-dependent scene updates are permitted to run on the current frame.
     /// </summary>
-    public bool CanUpdate => !isPaused;
+    public bool CanUpdate => StateManager.IsPlaying;
 
     /// <summary>
     /// Gets the most recent clamped frame delta time in seconds measured by <see cref="OnUpdateFrame"/>.

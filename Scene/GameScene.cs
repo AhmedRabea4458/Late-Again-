@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using OpenTK.Mathematics;
+using LateAgain.Graphics;
+
+namespace LateAgain.Scene;
+
+/// <summary>
+/// Shared internal vertex-list builder for multi-part 2D scene meshes using <see cref="PositionColorLayout"/>.
+/// </summary>
+internal static class SceneMeshBuilder
+{
+    public static void AppendQuad(
+        List<float> vertices,
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Vector3 color) =>
+        AppendQuad(vertices, minX, minY, maxX, maxY, color, color);
+
+    public static void AppendQuad(
+        List<float> vertices,
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Vector3 bottomColor,
+        Vector3 topColor)
+    {
+        // Triangle 1: bottom-left -> bottom-right -> top-right
+        PositionColorLayout.AppendVertex(vertices, minX, minY, bottomColor);
+        PositionColorLayout.AppendVertex(vertices, maxX, minY, bottomColor);
+        PositionColorLayout.AppendVertex(vertices, maxX, maxY, topColor);
+
+        // Triangle 2: bottom-left -> top-right -> top-left
+        PositionColorLayout.AppendVertex(vertices, minX, minY, bottomColor);
+        PositionColorLayout.AppendVertex(vertices, maxX, maxY, topColor);
+        PositionColorLayout.AppendVertex(vertices, minX, maxY, topColor);
+    }
+
+    public static void AppendTriangle(
+        List<float> vertices,
+        Vector2 a,
+        Vector2 b,
+        Vector2 c,
+        Vector3 color)
+    {
+        PositionColorLayout.AppendVertex(vertices, a.X, a.Y, color);
+        PositionColorLayout.AppendVertex(vertices, b.X, b.Y, color);
+        PositionColorLayout.AppendVertex(vertices, c.X, c.Y, color);
+    }
+
+    public static void AppendLine(
+        List<float> vertices,
+        Vector2 start,
+        Vector2 end,
+        Vector3 color)
+    {
+        PositionColorLayout.AppendVertex(vertices, start.X, start.Y, color);
+        PositionColorLayout.AppendVertex(vertices, end.X, end.Y, color);
+    }
+
+    public static void AppendRectOutline(
+        List<float> vertices,
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        Vector3 color)
+    {
+        Vector2 bl = new(minX, minY);
+        Vector2 br = new(maxX, minY);
+        Vector2 tr = new(maxX, maxY);
+        Vector2 tl = new(minX, maxY);
+
+        AppendLine(vertices, bl, br, color);
+        AppendLine(vertices, br, tr, color);
+        AppendLine(vertices, tr, tl, color);
+        AppendLine(vertices, tl, bl, color);
+    }
+
+    public static Geometry CreateGeometry(List<float> vertices)
+    {
+        float[] data = vertices.ToArray();
+        return new Geometry(
+            data,
+            PositionColorLayout.GetVertexCount(data),
+            PositionColorLayout.Attributes);
+    }
+}
+
+/// <summary>
+/// Organizes classroom scene objects, updates registered time-dependent animations via <see cref="IUpdatable"/>,
+/// and renders all layers in an explicit back-to-front order without mutating gameplay state (M3-08).
+/// </summary>
+public sealed class GameScene : IUpdatable, IDisposable
+{
+    public const string ModelUniformName = "uModel";
+
+    private readonly ClassroomBackgroundRenderer _backgroundRenderer;
+    private readonly WindowCloudRenderer _windowCloudRenderer;
+    private readonly WallClockRenderer _wallClockRenderer;
+    private readonly TargetChairBeaconRenderer _targetBeaconRenderer;
+    private readonly DeskRenderer _deskRenderer;
+    private readonly ChairRenderer _chairRenderer;
+    private readonly PlayerRenderer _playerRenderer;
+    private readonly TeacherRenderer _teacherRenderer;
+
+    private readonly List<IUpdatable> _updatables = new();
+    private bool _disposed;
+
+    public Vector2 PlayerPosition { get; set; } = ClassroomLayout.PlayerStartPosition;
+    public float PlayerFacingSign { get; set; } = 1f;
+
+    public Vector2 TeacherPosition { get; set; } = ClassroomLayout.TeacherStartPosition;
+    public Vector2 TeacherFacingDirection { get; set; } = ClassroomLayout.TeacherInitialFacing;
+
+    public IReadOnlyList<DeskPlacement> Desks => ClassroomLayout.Desks;
+    public IReadOnlyList<ChairPlacement> Chairs => ClassroomLayout.Chairs;
+    public ChairPlacement TargetChair => ClassroomLayout.TargetChair;
+
+    public GameScene()
+    {
+        _backgroundRenderer = new ClassroomBackgroundRenderer();
+        _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
+        _wallClockRenderer = new WallClockRenderer(ClassroomLayout.WallClockPosition);
+        _targetBeaconRenderer = new TargetChairBeaconRenderer(ClassroomLayout.TargetChair.Position);
+        _deskRenderer = new DeskRenderer();
+        _chairRenderer = new ChairRenderer();
+        _playerRenderer = new PlayerRenderer();
+        _teacherRenderer = new TeacherRenderer();
+
+        // M2-05: three independently animated scene objects at distinguishable speeds.
+        RegisterUpdatable(_windowCloudRenderer);
+        RegisterUpdatable(_wallClockRenderer);
+        RegisterUpdatable(_targetBeaconRenderer);
+    }
+
+    public void RegisterUpdatable(IUpdatable updatable)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(updatable);
+
+        if (!_updatables.Contains(updatable))
+        {
+            _updatables.Add(updatable);
+        }
+    }
+
+    public bool UnregisterUpdatable(IUpdatable updatable)
+    {
+        ArgumentNullException.ThrowIfNull(updatable);
+        return _updatables.Remove(updatable);
+    }
+
+    /// <summary>
+    /// Advances all registered time-dependent scene animations by <paramref name="deltaTime"/> seconds.
+    /// </summary>
+    public void Update(float deltaTime)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (deltaTime <= 0f)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _updatables.Count; i++)
+        {
+            _updatables[i].Update(deltaTime);
+        }
+    }
+
+    /// <summary>
+    /// Renders the classroom scene in back-to-front painter's order without modifying scene state.
+    /// </summary>
+    public void Render(ShaderProgram shader)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(shader);
+
+        // Layer 1: Static classroom wall, floor, door, blackboard, and window sky pane.
+        _backgroundRenderer.RenderBackdrop(shader);
+
+        // Layer 2: Exterior cloud drifting across the window sky, then window frame mullions over it.
+        _windowCloudRenderer.Render(shader);
+        _backgroundRenderer.RenderWindowFrameOverlay(shader);
+
+        // Layer 3: Animated wall clock mounted on the back wall.
+        _wallClockRenderer.Render(shader);
+
+        // Layer 4: Pulsing floor highlight ring beneath the empty target chair.
+        _targetBeaconRenderer.RenderFloorRing(shader);
+
+        // Layer 5: Classroom furniture ordered back-to-front (teacher desk, Row 1 desks/chairs, Row 2 desks/chairs).
+        RenderFurnitureLayer(shader);
+
+        // Layer 6: Characters ordered back-to-front by world Y (larger Y is farther toward the back wall).
+        if (TeacherPosition.Y >= PlayerPosition.Y)
+        {
+            _teacherRenderer.Render(shader, TeacherPosition, TeacherFacingDirection);
+            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign);
+        }
+        else
+        {
+            _playerRenderer.Render(shader, PlayerPosition, PlayerFacingSign);
+            _teacherRenderer.Render(shader, TeacherPosition, TeacherFacingDirection);
+        }
+
+        // Layer 7: Foreground floating chevron bobbing above the empty target chair.
+        _targetBeaconRenderer.RenderFloatingChevron(shader);
+    }
+
+    private void RenderFurnitureLayer(ShaderProgram shader)
+    {
+        IReadOnlyList<DeskPlacement> desks = ClassroomLayout.Desks;
+        IReadOnlyList<ChairPlacement> chairs = ClassroomLayout.Chairs;
+
+        // Teacher desk at the front of the room (Y = 0.23).
+        _deskRenderer.Render(shader, desks[0].Position, desks[0].Size, desks[0].IsTeacherDesk);
+
+        // Front student row: desks (Y = -0.02) then chairs (Y = -0.17).
+        for (int i = 1; i <= 3; i++)
+        {
+            _deskRenderer.Render(shader, desks[i].Position, desks[i].Size, desks[i].IsTeacherDesk);
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            _chairRenderer.Render(shader, chairs[i].Position, chairs[i].Size, chairs[i].IsTarget);
+        }
+
+        // Back student row: desks (Y = -0.48) then chairs (Y = -0.63, including target chair).
+        for (int i = 4; i <= 6; i++)
+        {
+            _deskRenderer.Render(shader, desks[i].Position, desks[i].Size, desks[i].IsTeacherDesk);
+        }
+        for (int i = 3; i < 6; i++)
+        {
+            _chairRenderer.Render(shader, chairs[i].Position, chairs[i].Size, chairs[i].IsTarget);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _updatables.Clear();
+
+        _backgroundRenderer.Dispose();
+        _windowCloudRenderer.Dispose();
+        _wallClockRenderer.Dispose();
+        _targetBeaconRenderer.Dispose();
+        _deskRenderer.Dispose();
+        _chairRenderer.Dispose();
+        _playerRenderer.Dispose();
+        _teacherRenderer.Dispose();
+
+        _disposed = true;
+    }
+}

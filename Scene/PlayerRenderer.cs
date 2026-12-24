@@ -12,6 +12,10 @@ namespace LateAgain.Scene;
 /// </summary>
 public sealed class PlayerRenderer : IDisposable
 {
+    private const float FootLocalY = -0.100f;
+    private const float CrouchScaleX = 1.08f;
+    private const float CrouchScaleY = 0.65f;
+
     private static readonly Vector2 HeadLocalOffset = new(0.002f, 0.068f);
     private static readonly Vector2 EyeLocalOffset = new(0.011f, 0.071f);
 
@@ -82,11 +86,13 @@ public sealed class PlayerRenderer : IDisposable
     /// <param name="position">World-space center position of the character.</param>
     /// <param name="facingSign">Horizontal facing sign (<c>&gt;= 0</c> faces right, <c>&lt; 0</c> faces left).</param>
     /// <param name="uniformScale">Optional uniform scale multiplier.</param>
+    /// <param name="isCrouching">When <see langword="true"/>, visually ducks the character around its feet pivot.</param>
     public void Render(
         ShaderProgram shader,
         Vector2 position,
         float facingSign = 1f,
-        float uniformScale = 1f)
+        float uniformScale = 1f,
+        bool isCrouching = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(shader);
@@ -95,8 +101,14 @@ public sealed class PlayerRenderer : IDisposable
             ? Transform2D.ReflectionY()
             : Matrix3.Identity;
 
+        Matrix3 crouchTransform = isCrouching
+            ? Transform2D.Around(
+                new Vector2(0f, FootLocalY),
+                Transform2D.Scale(CrouchScaleX, CrouchScaleY))
+            : Matrix3.Identity;
+
         Matrix3 rootModel = Transform2D.Compose(
-            localOrientation,
+            Transform2D.Compose(localOrientation, crouchTransform),
             Transform2D.Scale(uniformScale),
             Transform2D.Translation(position));
 

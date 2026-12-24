@@ -109,12 +109,14 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly CollisionService _collisionService;
     private readonly PlayerInputController _playerInput;
     private readonly PlayerController _playerController;
+    private readonly TeacherController _teacherController;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
 
     public PlayerInputController PlayerInput => _playerInput;
     public PlayerController PlayerController => _playerController;
+    public TeacherController TeacherController => _teacherController;
 
     public Vector2 PlayerPosition
     {
@@ -135,8 +137,22 @@ public sealed class GameScene : IUpdatable, IDisposable
     /// </summary>
     public bool IsPlayerCrouching => _playerController.IsCrouching;
 
-    public Vector2 TeacherPosition { get; set; } = ClassroomLayout.TeacherStartPosition;
-    public Vector2 TeacherFacingDirection { get; set; } = ClassroomLayout.TeacherInitialFacing;
+    public Vector2 TeacherPosition
+    {
+        get => _teacherController.Position;
+        set => _teacherController.Position = value;
+    }
+
+    public Vector2 TeacherFacingDirection
+    {
+        get => _teacherController.FacingDirection;
+        set => _teacherController.SetFacingDirection(value);
+    }
+
+    public TeacherState TeacherCurrentState => _teacherController.CurrentState;
+    public Vector2 TeacherVisionDirection => _teacherController.VisionDirection;
+    public float TeacherMaxVisionRange => _teacherController.MaxVisionRange;
+    public bool IsPlayerVisibleToTeacher => _teacherController.CanSeePlayer(PlayerPosition);
 
     public IReadOnlyList<DeskPlacement> Desks => ClassroomLayout.Desks;
     public IReadOnlyList<ChairPlacement> Chairs => ClassroomLayout.Chairs;
@@ -149,6 +165,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         _collisionService = collisionService ?? new CollisionService();
         _playerInput = playerInput ?? new PlayerInputController();
         _playerController = new PlayerController(_playerInput, _collisionService);
+        _teacherController = new TeacherController();
 
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
@@ -164,6 +181,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         RegisterUpdatable(_wallClockRenderer);
         RegisterUpdatable(_targetBeaconRenderer);
         RegisterUpdatable(_playerController);
+        RegisterUpdatable(_teacherController);
     }
 
     public void RegisterUpdatable(IUpdatable updatable)

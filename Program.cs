@@ -1,11 +1,13 @@
 
 using System;
+using System.Collections.Generic;
 
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.Common;
 using OpenTK.Graphics.OpenGL4;
 using LateAgain.Graphics;
+using LateAgain.Scene;
 
 namespace LateAgain;
 
@@ -28,15 +30,95 @@ public class Game : GameWindow
     // M2-02: model matrices uploaded to the uModel uniform before each draw.
     private const string ModelMatrixUniformName = "uModel";
 
+    // M2-03 / M2-04: clamp extreme frame-time spikes (e.g. window drag or debugger pause) in seconds.
+    public const float MaxDeltaTimeSeconds = 0.1f;
+
+    private readonly List<IUpdatable> updatables = new();
+    private bool isPaused;
+
     private Matrix3 identityMatrix = Matrix3.Identity;
     private Matrix3 translationDemoMatrix = Matrix3.Identity;
     private Matrix3 rotationDemoMatrix = Matrix3.Identity;
     private Matrix3 scaleDemoMatrix = Matrix3.Identity;
+
+    /// <summary>
+    /// Gets or sets whether gameplay is paused. When <see langword="true"/>, time-dependent scene updates stop
+    /// while rendering continues without mutating state.
+    /// </summary>
+    public bool IsPaused
+    {
+        get => isPaused;
+        set => isPaused = value;
+    }
+
+    /// <summary>
+    /// Gets whether time-dependent scene updates are permitted to run on the current frame.
+    /// </summary>
+    public bool CanUpdate => !isPaused;
+
+    /// <summary>
+    /// Gets the most recent clamped frame delta time in seconds measured by <see cref="OnUpdateFrame"/>.
+    /// </summary>
+    public float LastDeltaTime { get; private set; }
+
     public Game(
         GameWindowSettings gameSettings,
         NativeWindowSettings nativeSettings)
         : base(gameSettings, nativeSettings)
     {
+    }
+
+    /// <summary>
+    /// Registers a scene object to receive per-frame <see cref="IUpdatable.Update"/> calls while <see cref="CanUpdate"/> is true.
+    /// </summary>
+    /// <param name="updatable">The updatable object to register.</param>
+    public void RegisterUpdatable(IUpdatable updatable)
+    {
+        ArgumentNullException.ThrowIfNull(updatable);
+
+        if (!updatables.Contains(updatable))
+        {
+            updatables.Add(updatable);
+        }
+    }
+
+    /// <summary>
+    /// Removes a previously registered scene object from the update loop.
+    /// </summary>
+    /// <param name="updatable">The updatable object to remove.</param>
+    /// <returns><see langword="true"/> if the object was found and removed; otherwise, <see langword="false"/>.</returns>
+    public bool UnregisterUpdatable(IUpdatable updatable)
+    {
+        ArgumentNullException.ThrowIfNull(updatable);
+        return updatables.Remove(updatable);
+    }
+
+    /// <summary>
+    /// Converts OpenTK's elapsed frame time in seconds to single-precision seconds and clamps extreme spikes.
+    /// </summary>
+    /// <param name="elapsedSeconds">Elapsed time in seconds from <see cref="FrameEventArgs.Time"/>.</param>
+    /// <returns>A safe delta time in seconds within <c>[0, MaxDeltaTimeSeconds]</c>.</returns>
+    private static float ComputeDeltaTimeSeconds(double elapsedSeconds)
+    {
+        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0.0)
+        {
+            return 0f;
+        }
+
+        return MathF.Min((float)elapsedSeconds, MaxDeltaTimeSeconds);
+    }
+
+    private void UpdateScene(float deltaTime)
+    {
+        if (!CanUpdate || deltaTime <= 0f)
+        {
+            return;
+        }
+
+        for (int i = 0; i < updatables.Count; i++)
+        {
+            updatables[i].Update(deltaTime);
+        }
     }
 
     protected override void OnLoad()
@@ -214,6 +296,17 @@ ellipseGeometry = new Geometry(
         Console.WriteLine($"Uniform '{ModelMatrixUniformName}' resolved and ready for uploads.");
     }
 
+    protected override void OnUpdateFrame(FrameEventArgs args)
+    {
+        base.OnUpdateFrame(args);
+
+        // OpenTK's FrameEventArgs.Time reports elapsed time since the last update in seconds.
+        float deltaTime = ComputeDeltaTimeSeconds(args.Time);
+        LastDeltaTime = deltaTime;
+
+        UpdateScene(deltaTime);
+    }
+
     protected override void OnRenderFrame(FrameEventArgs args)
     {
         base.OnRenderFrame(args);
@@ -264,6 +357,8 @@ ellipseGeometry = new Geometry(
 
     protected override void OnUnload()
     {
+        updatables.Clear();
+
         trianglesGeometry?.Dispose();
         linesGeometry?.Dispose();
         lineLoopGeometry?.Dispose();

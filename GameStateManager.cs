@@ -1,0 +1,78 @@
+namespace LateAgain;
+
+/// <summary>
+/// Manages the current <see cref="GameState"/> and enforces valid state transitions.
+/// </summary>
+public sealed class GameStateManager
+{
+    private bool _isTransitioning;
+
+    /// <summary>
+    /// Gets the current game state. Initializes to <see cref="GameState.MainMenu"/>.
+    /// </summary>
+    public GameState CurrentState { get; private set; } = GameState.MainMenu;
+
+    /// <summary>
+    /// Gets whether gameplay updates are allowed in the current state.
+    /// </summary>
+    public bool IsPlaying => CurrentState == GameState.Playing;
+
+    /// <summary>
+    /// Starts the game by transitioning from <see cref="GameState.MainMenu"/> to <see cref="GameState.Playing"/>.
+    /// </summary>
+    public bool StartGame() => CurrentState == GameState.MainMenu && TryTransition(GameState.Playing);
+
+    /// <summary>
+    /// Pauses the game by transitioning from <see cref="GameState.Playing"/> to <see cref="GameState.Paused"/>.
+    /// </summary>
+    public bool PauseGame() => CurrentState == GameState.Playing && TryTransition(GameState.Paused);
+
+    /// <summary>
+    /// Resumes the game by transitioning from <see cref="GameState.Paused"/> to <see cref="GameState.Playing"/>.
+    /// </summary>
+    public bool ResumeGame() => CurrentState == GameState.Paused && TryTransition(GameState.Playing);
+
+    /// <summary>
+    /// Marks the game as won by transitioning from <see cref="GameState.Playing"/> to <see cref="GameState.Won"/>.
+    /// </summary>
+    public bool WinGame() => CurrentState == GameState.Playing && TryTransition(GameState.Won);
+
+    /// <summary>
+    /// Marks the game as lost by transitioning from <see cref="GameState.Playing"/> to <see cref="GameState.Lost"/>.
+    /// </summary>
+    public bool LoseGame() => CurrentState == GameState.Playing && TryTransition(GameState.Lost);
+
+    /// <summary>
+    /// Attempts to transition from the current state to <paramref name="nextState"/>.
+    /// Returns <see langword="false"/> without mutating state if the transition is invalid or already in progress.
+    /// </summary>
+    public bool TryTransition(GameState nextState)
+    {
+        if (_isTransitioning || CurrentState == nextState || !IsValidTransition(CurrentState, nextState))
+        {
+            return false;
+        }
+
+        _isTransitioning = true;
+        try
+        {
+            CurrentState = nextState;
+            return true;
+        }
+        finally
+        {
+            _isTransitioning = false;
+        }
+    }
+
+    private static bool IsValidTransition(GameState currentState, GameState nextState) =>
+        (currentState, nextState) switch
+        {
+            (GameState.MainMenu, GameState.Playing) => true,
+            (GameState.Playing, GameState.Paused) => true,
+            (GameState.Paused, GameState.Playing) => true,
+            (GameState.Playing, GameState.Won) => true,
+            (GameState.Playing, GameState.Lost) => true,
+            _ => false
+        };
+}

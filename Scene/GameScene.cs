@@ -111,6 +111,9 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly PlayerController _playerController;
     private readonly TeacherController _teacherController;
     private readonly SuspicionController _suspicionController;
+    private readonly PaperProjectile _paperProjectile;
+    private readonly PaperThrowController _paperThrowController;
+    private readonly PaperProjectileRenderer _paperProjectileRenderer;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
@@ -119,6 +122,8 @@ public sealed class GameScene : IUpdatable, IDisposable
     public PlayerController PlayerController => _playerController;
     public TeacherController TeacherController => _teacherController;
     public SuspicionController SuspicionController => _suspicionController;
+    public PaperProjectile PaperProjectile => _paperProjectile;
+    public PaperThrowController PaperThrowController => _paperThrowController;
     public float Suspicion => _suspicionController.Suspicion;
 
     public Vector2 PlayerPosition
@@ -171,6 +176,14 @@ public sealed class GameScene : IUpdatable, IDisposable
         _playerController = new PlayerController(_playerInput, _collisionService);
         _teacherController = new TeacherController();
         _suspicionController = new SuspicionController(_playerController, _teacherController, gameStateManager);
+        _paperProjectile = new PaperProjectile();
+        _paperThrowController = new PaperThrowController(
+            _playerInput,
+            _playerController,
+            _teacherController,
+            _collisionService,
+            _paperProjectile,
+            gameStateManager);
 
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
@@ -180,12 +193,14 @@ public sealed class GameScene : IUpdatable, IDisposable
         _chairRenderer = new ChairRenderer();
         _playerRenderer = new PlayerRenderer();
         _teacherRenderer = new TeacherRenderer();
+        _paperProjectileRenderer = new PaperProjectileRenderer();
 
-        // M2-05 / M4: animated scene objects and player controller updated via IUpdatable.
+        // M2-05 / M4 / M5: animated scene objects, player, paper projectile thrower, teacher, and suspicion updated via IUpdatable.
         RegisterUpdatable(_windowCloudRenderer);
         RegisterUpdatable(_wallClockRenderer);
         RegisterUpdatable(_targetBeaconRenderer);
         RegisterUpdatable(_playerController);
+        RegisterUpdatable(_paperThrowController);
         RegisterUpdatable(_teacherController);
         RegisterUpdatable(_suspicionController);
     }
@@ -261,7 +276,10 @@ public sealed class GameScene : IUpdatable, IDisposable
             _teacherRenderer.Render(shader, TeacherPosition, TeacherFacingDirection);
         }
 
-        // Layer 7: Foreground floating chevron bobbing above the empty target chair.
+        // Layer 7: Active airborne paper projectile (rendered above furniture and characters).
+        _paperProjectileRenderer.Render(shader, _paperProjectile);
+
+        // Layer 8: Foreground floating chevron bobbing above the empty target chair.
         _targetBeaconRenderer.RenderFloatingChevron(shader);
     }
 
@@ -311,6 +329,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         _chairRenderer.Dispose();
         _playerRenderer.Dispose();
         _teacherRenderer.Dispose();
+        _paperProjectileRenderer.Dispose();
 
         _disposed = true;
     }

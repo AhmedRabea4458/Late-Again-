@@ -8,6 +8,7 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 using OpenTK.Graphics.OpenGL4;
 using LateAgain.Graphics;
 using LateAgain.Scene;
+using LateAgain.UI;
 
 namespace LateAgain;
 
@@ -30,6 +31,7 @@ public class Game : GameWindow
 
     private ShaderProgram? shader;
     private GameScene? scene;
+    private GameUiOverlay? uiOverlay;
     private string _lastHudTitle = string.Empty;
     private bool _graphicsResourcesReleased;
 
@@ -215,11 +217,10 @@ public class Game : GameWindow
             scene = new GameScene(gameStateManager: StateManager);
             RegisterUpdatable(scene);
 
-            // Temporary dummy start until Main Menu UI is implemented.
-            StateManager.StartGame();
+            uiOverlay = new GameUiOverlay();
             UpdateWindowHudTitle();
 
-            Console.WriteLine("Shader compiled and linked, and classroom GameScene initialized.");
+            Console.WriteLine("Shader compiled and linked, classroom GameScene and UI overlay initialized.");
         }
         catch
         {
@@ -237,25 +238,68 @@ public class Game : GameWindow
             return;
         }
 
-        if (KeyboardState.IsKeyPressed(PauseResumeKey))
-        {
-            TogglePause();
-        }
-
-        if ((CurrentState is GameState.Paused or GameState.Won or GameState.Lost) &&
-            KeyboardState.IsKeyPressed(RestartRoundKey))
-        {
-            RestartRound();
-        }
-
         // OpenTK's FrameEventArgs.Time reports elapsed time since the last update in seconds.
         float deltaTime = ComputeDeltaTimeSeconds(args.Time);
         LastDeltaTime = deltaTime;
 
+        bool isMinimized = WindowState == WindowState.Minimized;
+        bool hasValidClientArea = !isMinimized && ClientSize.X > 0 && ClientSize.Y > 0;
+
+        uiOverlay?.UpdateVisuals(deltaTime, MouseState.Position, ClientSize, isMinimized);
+
+        bool stateTransitionedThisFrame = false;
+
+        if (CurrentState == GameState.Playing)
+        {
+            if (KeyboardState.IsKeyPressed(PauseResumeKey))
+            {
+                stateTransitionedThisFrame = TogglePause();
+            }
+        }
+        else if (uiOverlay is not null)
+        {
+            UiAction action = uiOverlay.PollOverlayAction(
+                CurrentState,
+                KeyboardState,
+                MouseState,
+                ClientSize,
+                isMinimized);
+
+            switch (action)
+            {
+                case UiAction.StartGame:
+                    stateTransitionedThisFrame = StateManager.StartGame();
+                    if (stateTransitionedThisFrame)
+                    {
+                        scene?.PlayerInput.Clear();
+                        scene?.PaperThrowController.ClearInputLatch();
+                    }
+                    break;
+
+                case UiAction.ResumeGame:
+                    stateTransitionedThisFrame = StateManager.ResumeGame();
+                    if (stateTransitionedThisFrame)
+                    {
+                        scene?.PlayerInput.Clear();
+                        scene?.PaperThrowController.ClearInputLatch();
+                    }
+                    break;
+
+                case UiAction.RestartRound:
+                    stateTransitionedThisFrame = RestartRound();
+                    break;
+
+                case UiAction.ExitGame:
+                    Close();
+                    return;
+            }
+        }
+
         if (scene is not null)
         {
-            bool hasValidClientArea = WindowState != WindowState.Minimized && ClientSize.X > 0 && ClientSize.Y > 0;
-            if (CanUpdate && hasValidClientArea)
+            // Skip gameplay input sampling on the exact frame a menu/overlay button click transitioned into Playing
+            // so a Left-Click on START/RESUME/RESTART never accidentally throws a paper ball.
+            if (CanUpdate && hasValidClientArea && !stateTransitionedThisFrame)
             {
                 scene.PlayerInput.Update(KeyboardState, MouseState, ClientSize);
             }
@@ -265,7 +309,11 @@ public class Game : GameWindow
             }
         }
 
-        UpdateScene(deltaTime);
+        if (!stateTransitionedThisFrame)
+        {
+            UpdateScene(deltaTime);
+        }
+
         UpdateWindowHudTitle();
     }
 
@@ -279,6 +327,8 @@ public class Game : GameWindow
         string formattedTime = scene.GameplayTimer.FormatElapsedTime();
         string nextTitle = CurrentState switch
         {
+            GameState.MainMenu =>
+                "Late Again! | MAIN MENU | Enter / Click: Start Game | Esc: Exit",
             GameState.Paused =>
                 $"Late Again! | PAUSED | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
                 $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Resume | R: Restart",
@@ -318,6 +368,7 @@ public class Game : GameWindow
         {
             shader.Use();
             scene.Render(shader);
+            uiOverlay?.Render(shader, CurrentState, scene, ClientSize);
         }
 
         SwapBuffers();
@@ -378,6 +429,9 @@ public class Game : GameWindow
         _graphicsResourcesReleased = true;
         updatables.Clear();
 
+        GameUiOverlay? uiToDispose = uiOverlay;
+        uiOverlay = null;
+
         GameScene? sceneToDispose = scene;
         scene = null;
 
@@ -409,11 +463,18 @@ public class Game : GameWindow
 
         try
         {
-            sceneToDispose?.Dispose();
+            uiToDispose?.Dispose();
         }
         finally
         {
-            shaderToDispose?.Dispose();
+            try
+            {
+                sceneToDispose?.Dispose();
+            }
+            finally
+            {
+                shaderToDispose?.Dispose();
+            }
         }
     }
 }

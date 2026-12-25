@@ -25,6 +25,11 @@ public sealed class SuspicionController : IUpdatable
     public float Suspicion { get; private set; }
 
     /// <summary>
+    /// Gets the maximum suspicion value reached during the current round (M5-14).
+    /// </summary>
+    public float MaxSuspicionReached { get; private set; }
+
+    /// <summary>
     /// Gets the current suspicion normalized to <c>[0, 1]</c>.
     /// </summary>
     public float NormalizedSuspicion => Suspicion / MaxSuspicion;
@@ -88,6 +93,10 @@ public sealed class SuspicionController : IUpdatable
             float rate = float.IsFinite(rawRate) ? MathF.Max(0f, rawRate) : 0f;
 
             Suspicion = Math.Clamp(Suspicion + (rate * deltaTime), MinSuspicion, MaxSuspicion);
+            if (Suspicion > MaxSuspicionReached)
+            {
+                MaxSuspicionReached = Suspicion;
+            }
         }
         else
         {
@@ -103,11 +112,13 @@ public sealed class SuspicionController : IUpdatable
     }
 
     /// <summary>
-    /// Resets suspicion back to <see cref="MinSuspicion"/> and clears the lose-trigger flag for a new round.
+    /// Resets suspicion and <see cref="MaxSuspicionReached"/> back to <see cref="MinSuspicion"/>
+    /// and clears the lose-trigger flag for a new round.
     /// </summary>
     public void Reset()
     {
         Suspicion = MinSuspicion;
+        MaxSuspicionReached = MinSuspicion;
         HasTriggeredLoss = false;
     }
 }

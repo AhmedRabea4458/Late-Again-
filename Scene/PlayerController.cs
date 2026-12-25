@@ -85,4 +85,15 @@ public sealed class PlayerController : IUpdatable
 
         Position = _collisionService.MovePlayer(Position, movementDelta);
     }
+
+    /// <summary>
+    /// Resets the player back to the classroom entrance starting position and initial facing/crouch state.
+    /// </summary>
+    public void Reset()
+    {
+        Position = ClassroomLayout.PlayerStartPosition;
+        FacingDirection = Vector2.UnitX;
+        FacingSign = 1f;
+        IsCrouching = false;
+    }
 }

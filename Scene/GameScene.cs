@@ -114,6 +114,9 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly PaperProjectile _paperProjectile;
     private readonly PaperThrowController _paperThrowController;
     private readonly PaperProjectileRenderer _paperProjectileRenderer;
+    private readonly GameStateManager? _gameStateManager;
+    private readonly GameplayTimer _gameplayTimer;
+    private readonly ScoreCalculator _scoreCalculator;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
@@ -124,7 +127,17 @@ public sealed class GameScene : IUpdatable, IDisposable
     public SuspicionController SuspicionController => _suspicionController;
     public PaperProjectile PaperProjectile => _paperProjectile;
     public PaperThrowController PaperThrowController => _paperThrowController;
+    public GameplayTimer GameplayTimer => _gameplayTimer;
+    public ScoreCalculator ScoreCalculator => _scoreCalculator;
     public float Suspicion => _suspicionController.Suspicion;
+    public float MaxSuspicionReached => _suspicionController.MaxSuspicionReached;
+    public int RemainingPaperCount => _paperThrowController.RemainingPaperCount;
+    public int StartingPaperCount => _paperThrowController.StartingPaperCount;
+    public int PaperThrowsUsed => _paperThrowController.ThrowsUsed;
+    public float ElapsedGameplayTimeSeconds => _gameplayTimer.ElapsedSeconds;
+    public int? FinalScore => _scoreCalculator.FinalScore;
+    public bool HasFinalScore => _scoreCalculator.HasFinalScore;
+    public RoundScoreResult? LastScoreResult => _scoreCalculator.LastResult;
 
     public Vector2 PlayerPosition
     {
@@ -171,6 +184,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         CollisionService? collisionService = null,
         GameStateManager? gameStateManager = null)
     {
+        _gameStateManager = gameStateManager;
         _collisionService = collisionService ?? new CollisionService();
         _playerInput = playerInput ?? new PlayerInputController();
         _playerController = new PlayerController(_playerInput, _collisionService);
@@ -184,6 +198,8 @@ public sealed class GameScene : IUpdatable, IDisposable
             _collisionService,
             _paperProjectile,
             gameStateManager);
+        _gameplayTimer = new GameplayTimer(gameStateManager);
+        _scoreCalculator = new ScoreCalculator();
 
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
@@ -195,14 +211,22 @@ public sealed class GameScene : IUpdatable, IDisposable
         _teacherRenderer = new TeacherRenderer();
         _paperProjectileRenderer = new PaperProjectileRenderer();
 
-        // M2-05 / M4 / M5: animated scene objects, player, paper projectile thrower, teacher, and suspicion updated via IUpdatable.
+        // M2-05 / M4 / M5: animated scene objects, timer, player, paper thrower, teacher, and suspicion updated via IUpdatable.
+        // GameplayTimer is registered before SuspicionController so a frame that triggers loss includes that frame's deltaTime.
         RegisterUpdatable(_windowCloudRenderer);
         RegisterUpdatable(_wallClockRenderer);
         RegisterUpdatable(_targetBeaconRenderer);
+        RegisterUpdatable(_gameplayTimer);
         RegisterUpdatable(_playerController);
         RegisterUpdatable(_paperThrowController);
         RegisterUpdatable(_teacherController);
         RegisterUpdatable(_suspicionController);
+
+        if (_gameStateManager is not null)
+        {
+            _gameStateManager.StateChanged += OnGameStateChanged;
+            _gameStateManager.RoundRestarted += ResetRound;
+        }
     }
 
     public void RegisterUpdatable(IUpdatable updatable)
@@ -223,11 +247,17 @@ public sealed class GameScene : IUpdatable, IDisposable
     }
 
     /// <summary>
-    /// Advances all registered time-dependent scene animations by <paramref name="deltaTime"/> seconds.
+    /// Advances all registered time-dependent scene animations by <paramref name="deltaTime"/> seconds
+    /// while gameplay is active (<see cref="GameState.Playing"/>).
     /// </summary>
     public void Update(float deltaTime)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_gameStateManager is not null && !_gameStateManager.IsPlaying)
+        {
+            return;
+        }
 
         if (deltaTime <= 0f)
         {
@@ -237,6 +267,56 @@ public sealed class GameScene : IUpdatable, IDisposable
         for (int i = 0; i < _updatables.Count; i++)
         {
             _updatables[i].Update(deltaTime);
+        }
+    }
+
+    /// <summary>
+    /// Resets all round gameplay state, paper inventory, suspicion, timer, and final score (M5-09, M5-13, M5-14).
+    /// </summary>
+    public void ResetRound()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        _playerInput.Clear();
+        _playerController.Reset();
+        _teacherController.Reset();
+        _suspicionController.Reset();
+        _paperThrowController.Reset();
+        _gameplayTimer.Reset();
+        _scoreCalculator.Reset();
+    }
+
+    /// <summary>
+    /// Calculates and stores the final score once when the round ends (M5-14).
+    /// </summary>
+    public bool TryFinalizeRoundScore(bool isWin) =>
+        _scoreCalculator.TryFinalizeRound(
+            _gameplayTimer.ElapsedSeconds,
+            _suspicionController.MaxSuspicionReached,
+            _paperThrowController.ThrowsUsed,
+            isWin,
+            out _);
+
+    private void OnGameStateChanged(GameState previousState, GameState newState)
+    {
+        if (previousState == GameState.MainMenu && newState == GameState.Playing)
+        {
+            ResetRound();
+            return;
+        }
+
+        if (newState == GameState.Paused)
+        {
+            _playerInput.Clear();
+            _paperThrowController.ClearInputLatch();
+            return;
+        }
+
+        if (newState is GameState.Won or GameState.Lost)
+        {
+            _playerInput.Clear();
+            _paperThrowController.ClearInputLatch();
+            TryFinalizeRoundScore(isWin: newState == GameState.Won);
         }
     }
 
@@ -317,6 +397,12 @@ public sealed class GameScene : IUpdatable, IDisposable
         if (_disposed)
         {
             return;
+        }
+
+        if (_gameStateManager is not null)
+        {
+            _gameStateManager.StateChanged -= OnGameStateChanged;
+            _gameStateManager.RoundRestarted -= ResetRound;
         }
 
         _updatables.Clear();

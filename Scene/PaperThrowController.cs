@@ -11,6 +11,11 @@ namespace LateAgain.Scene;
 /// </summary>
 public sealed class PaperThrowController : IUpdatable
 {
+    /// <summary>
+    /// Default number of paper balls available at the start of each round (M5-09).
+    /// </summary>
+    public const int DefaultStartingPaperCount = 5;
+
     private const float ZeroDirectionEpsilonSq = 1e-8f;
     private const float MinSubStepDistance = 0.005f;
 
@@ -25,6 +30,7 @@ public sealed class PaperThrowController : IUpdatable
     private readonly GameStateManager? _gameStateManager;
     private readonly ObstacleBounds[] _impactTargets;
 
+    private int _startingPaperCount;
     private bool _leftClickHoldLatch;
     private bool _impactTriggeredForActiveThrow;
 
@@ -32,6 +38,39 @@ public sealed class PaperThrowController : IUpdatable
     /// Gets the managed reusable paper projectile instance (M5-01).
     /// </summary>
     public PaperProjectile Projectile { get; }
+
+    /// <summary>
+    /// Gets or sets the configurable starting paper supply for each round (M5-09).
+    /// Updating this value applies immediately on the next <see cref="Reset"/>.
+    /// </summary>
+    public int StartingPaperCount
+    {
+        get => _startingPaperCount;
+        set
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(StartingPaperCount), "Starting paper count cannot be negative.");
+            }
+
+            _startingPaperCount = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the remaining number of paper throws available in the current round (M5-09).
+    /// </summary>
+    public int RemainingPaperCount { get; private set; }
+
+    /// <summary>
+    /// Gets the total number of valid paper throws consumed during the current round (M5-09, M5-14).
+    /// </summary>
+    public int ThrowsUsed { get; private set; }
+
+    /// <summary>
+    /// Gets whether at least one paper ball remains available to throw (M5-09).
+    /// </summary>
+    public bool HasPaperRemaining => RemainingPaperCount > 0;
 
     /// <summary>
     /// Gets or sets the projectile launch speed in classroom world units per second (M5-04).
@@ -69,17 +108,25 @@ public sealed class PaperThrowController : IUpdatable
         TeacherController teacherController,
         CollisionService collisionService,
         PaperProjectile? projectile = null,
-        GameStateManager? gameStateManager = null)
+        GameStateManager? gameStateManager = null,
+        int startingPaperCount = DefaultStartingPaperCount)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(playerController);
         ArgumentNullException.ThrowIfNull(teacherController);
         ArgumentNullException.ThrowIfNull(collisionService);
 
+        if (startingPaperCount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(startingPaperCount), "Starting paper count cannot be negative.");
+        }
+
         _input = input;
         _playerController = playerController;
         _teacherController = teacherController;
         _gameStateManager = gameStateManager;
+        _startingPaperCount = startingPaperCount;
+        RemainingPaperCount = startingPaperCount;
         Projectile = projectile ?? new PaperProjectile();
         _impactTargets = BuildImpactTargets(collisionService.Obstacles);
     }
@@ -142,7 +189,7 @@ public sealed class PaperThrowController : IUpdatable
         bool isFreshLeftClick = _input.IsLeftClickPressed && !_leftClickHoldLatch;
         _leftClickHoldLatch = _input.IsLeftClickHeld && (_leftClickHoldLatch || _input.IsLeftClickPressed);
 
-        if (isFreshLeftClick && !Projectile.IsActive && _input.HasValidMouseWorldPosition)
+        if (isFreshLeftClick && !Projectile.IsActive && RemainingPaperCount > 0 && _input.HasValidMouseWorldPosition)
         {
             if (TryLaunchToward(_input.MouseWorldPosition))
             {
@@ -175,7 +222,7 @@ public sealed class PaperThrowController : IUpdatable
             return false;
         }
 
-        if (Projectile.IsActive)
+        if (Projectile.IsActive || RemainingPaperCount <= 0)
         {
             return false;
         }
@@ -196,8 +243,41 @@ public sealed class PaperThrowController : IUpdatable
             return false;
         }
 
+        RemainingPaperCount--;
+        ThrowsUsed++;
         _impactTriggeredForActiveThrow = false;
         return true;
+    }
+
+    /// <summary>
+    /// Clears any held-click edge latch (for example, when pausing gameplay).
+    /// </summary>
+    public void ClearInputLatch()
+    {
+        _leftClickHoldLatch = false;
+    }
+
+    /// <summary>
+    /// Resets paper inventory, throw statistics, impact history, and the projectile for a new round (M5-09).
+    /// </summary>
+    public void Reset()
+    {
+        RemainingPaperCount = _startingPaperCount;
+        ThrowsUsed = 0;
+        TotalImpactsRecorded = 0;
+        LastDistractionEvent = null;
+        _leftClickHoldLatch = false;
+        _impactTriggeredForActiveThrow = false;
+        Projectile.Reset();
+    }
+
+    /// <summary>
+    /// Updates <see cref="StartingPaperCount"/> and resets paper inventory for a new round (M5-09).
+    /// </summary>
+    public void Reset(int startingPaperCount)
+    {
+        StartingPaperCount = startingPaperCount;
+        Reset();
     }
 
     private void AdvanceActiveProjectile(float deltaTime)

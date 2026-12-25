@@ -117,6 +117,7 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly GameStateManager? _gameStateManager;
     private readonly GameplayTimer _gameplayTimer;
     private readonly ScoreCalculator _scoreCalculator;
+    private readonly WinConditionController _winConditionController;
 
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
@@ -129,6 +130,7 @@ public sealed class GameScene : IUpdatable, IDisposable
     public PaperThrowController PaperThrowController => _paperThrowController;
     public GameplayTimer GameplayTimer => _gameplayTimer;
     public ScoreCalculator ScoreCalculator => _scoreCalculator;
+    public WinConditionController WinConditionController => _winConditionController;
     public float Suspicion => _suspicionController.Suspicion;
     public float MaxSuspicionReached => _suspicionController.MaxSuspicionReached;
     public int RemainingPaperCount => _paperThrowController.RemainingPaperCount;
@@ -200,6 +202,7 @@ public sealed class GameScene : IUpdatable, IDisposable
             gameStateManager);
         _gameplayTimer = new GameplayTimer(gameStateManager);
         _scoreCalculator = new ScoreCalculator();
+        _winConditionController = new WinConditionController(_playerController, _collisionService, gameStateManager);
 
         _backgroundRenderer = new ClassroomBackgroundRenderer();
         _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
@@ -218,6 +221,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         RegisterUpdatable(_targetBeaconRenderer);
         RegisterUpdatable(_gameplayTimer);
         RegisterUpdatable(_playerController);
+        RegisterUpdatable(_winConditionController);
         RegisterUpdatable(_paperThrowController);
         RegisterUpdatable(_teacherController);
         RegisterUpdatable(_suspicionController);
@@ -284,6 +288,7 @@ public sealed class GameScene : IUpdatable, IDisposable
         _paperThrowController.Reset();
         _gameplayTimer.Reset();
         _scoreCalculator.Reset();
+        _winConditionController.Reset();
     }
 
     /// <summary>

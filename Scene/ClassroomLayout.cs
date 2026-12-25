@@ -222,33 +222,99 @@ public static class ClassroomLayout
     }
 
     /// <summary>
-    /// Converts window client-space pixel coordinates (origin at top-left, +X right, +Y down)
-    /// into classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>, +X right, +Y up).
+    /// Attempts to convert window client-space mouse/pixel coordinates (origin at top-left, +X right, +Y down)
+    /// into classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>, +X right, +Y up) while accounting for
+    /// dynamic window resizing and rejecting zero, negative, or non-finite inputs safely (M5-02).
     /// </summary>
-    public static Vector2 ScreenToWorld(Vector2 screenPixel, Vector2i viewportSize)
+    /// <param name="screenPixel">Mouse or pixel position in client coordinates.</param>
+    /// <param name="viewportSize">Current client window dimensions (<c>ClientSize</c>).</param>
+    /// <param name="worldPosition">Converted classroom world position, or <see cref="Vector2.Zero"/> if invalid.</param>
+    /// <param name="clampToWorldBounds">
+    /// When <see langword="true"/>, clamps out-of-window cursor coordinates to <see cref="WorldBounds"/>.
+    /// </param>
+    /// <returns><see langword="true"/> when dimensions and coordinates are valid; otherwise, <see langword="false"/>.</returns>
+    public static bool TryScreenToWorld(
+        Vector2 screenPixel,
+        Vector2i viewportSize,
+        out Vector2 worldPosition,
+        bool clampToWorldBounds = false)
     {
-        if (viewportSize.X <= 0 || viewportSize.Y <= 0)
+        if (viewportSize.X <= 0 || viewportSize.Y <= 0 ||
+            !float.IsFinite(screenPixel.X) || !float.IsFinite(screenPixel.Y))
         {
-            throw new ArgumentOutOfRangeException(nameof(viewportSize), "Viewport dimensions must be positive.");
+            worldPosition = Vector2.Zero;
+            return false;
         }
 
+        // Convert client pixels -> NDC [-1, 1] -> classroom world space (1:1 with NDC).
         float worldX = (2f * screenPixel.X / viewportSize.X) - 1f;
         float worldY = 1f - (2f * screenPixel.Y / viewportSize.Y);
-        return new Vector2(worldX, worldY);
+
+        if (clampToWorldBounds)
+        {
+            worldX = Math.Clamp(worldX, WorldBounds.Min.X, WorldBounds.Max.X);
+            worldY = Math.Clamp(worldY, WorldBounds.Min.Y, WorldBounds.Max.Y);
+        }
+
+        worldPosition = new Vector2(worldX, worldY);
+        return true;
     }
 
     /// <summary>
-    /// Converts classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>) back to client-space pixels.
+    /// Converts window client-space pixel coordinates (origin at top-left, +X right, +Y down)
+    /// into classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>, +X right, +Y up).
+    /// Returns <see cref="Vector2.Zero"/> safely when <paramref name="viewportSize"/> is zero/invalid
+    /// (such as when the window is minimized) or <paramref name="screenPixel"/> is non-finite (M5-02).
     /// </summary>
-    public static Vector2 WorldToScreen(Vector2 worldPosition, Vector2i viewportSize)
+    public static Vector2 ScreenToWorld(
+        Vector2 screenPixel,
+        Vector2i viewportSize,
+        bool clampToWorldBounds = false) =>
+        TryScreenToWorld(screenPixel, viewportSize, out Vector2 worldPosition, clampToWorldBounds)
+            ? worldPosition
+            : Vector2.Zero;
+
+    /// <summary>
+    /// Converts window client-space pixel coordinates into classroom world coordinates, returning
+    /// <paramref name="fallback"/> when <paramref name="viewportSize"/> is zero/invalid or non-finite.
+    /// </summary>
+    public static Vector2 ScreenToWorld(
+        Vector2 screenPixel,
+        Vector2i viewportSize,
+        Vector2 fallback,
+        bool clampToWorldBounds = false) =>
+        TryScreenToWorld(screenPixel, viewportSize, out Vector2 worldPosition, clampToWorldBounds)
+            ? worldPosition
+            : fallback;
+
+    /// <summary>
+    /// Attempts to convert classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>) back to client-space pixels,
+    /// handling zero or invalid viewport dimensions safely.
+    /// </summary>
+    public static bool TryWorldToScreen(
+        Vector2 worldPosition,
+        Vector2i viewportSize,
+        out Vector2 screenPixel)
     {
-        if (viewportSize.X <= 0 || viewportSize.Y <= 0)
+        if (viewportSize.X <= 0 || viewportSize.Y <= 0 ||
+            !float.IsFinite(worldPosition.X) || !float.IsFinite(worldPosition.Y))
         {
-            throw new ArgumentOutOfRangeException(nameof(viewportSize), "Viewport dimensions must be positive.");
+            screenPixel = Vector2.Zero;
+            return false;
         }
 
         float pixelX = (worldPosition.X + 1f) * 0.5f * viewportSize.X;
         float pixelY = (1f - worldPosition.Y) * 0.5f * viewportSize.Y;
-        return new Vector2(pixelX, pixelY);
+        screenPixel = new Vector2(pixelX, pixelY);
+        return true;
     }
+
+    /// <summary>
+    /// Converts classroom world coordinates (<c>[-1, 1] x [-1, 1]</c>) back to client-space pixels,
+    /// returning <see cref="Vector2.Zero"/> safely if <paramref name="viewportSize"/> is zero or invalid.
+    /// </summary>
+    public static Vector2 WorldToScreen(Vector2 worldPosition, Vector2i viewportSize) =>
+        TryWorldToScreen(worldPosition, viewportSize, out Vector2 screenPixel)
+            ? screenPixel
+            : Vector2.Zero;
 }

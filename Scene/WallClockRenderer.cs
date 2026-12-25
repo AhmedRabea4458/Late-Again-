@@ -35,10 +35,14 @@ public sealed class WallClockRenderer : IUpdatable, IDisposable
     private bool _disposed;
 
     public Vector2 Position { get; set; }
+    public bool IsDisposed => _disposed;
 
     public WallClockRenderer(Vector2 position)
     {
         Position = position;
+
+        try
+        {
 
         _rimGeometry = Primitives2D.CreateCircle(
             center: Vector2.Zero,
@@ -81,10 +85,18 @@ public sealed class WallClockRenderer : IUpdatable, IDisposable
             color: new Vector3(0.20f, 0.20f, 0.22f),
             segments: 12,
             filled: true);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public void Update(float deltaTime)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         if (deltaTime <= 0f)
         {
             return;
@@ -133,12 +145,12 @@ public sealed class WallClockRenderer : IUpdatable, IDisposable
             return;
         }
 
-        _rimGeometry.Dispose();
-        _faceGeometry.Dispose();
-        _ticksGeometry.Dispose();
-        _minuteHandGeometry.Dispose();
-        _sweepHandGeometry.Dispose();
-        _centerCapGeometry.Dispose();
         _disposed = true;
+        _rimGeometry?.Dispose();
+        _faceGeometry?.Dispose();
+        _ticksGeometry?.Dispose();
+        _minuteHandGeometry?.Dispose();
+        _sweepHandGeometry?.Dispose();
+        _centerCapGeometry?.Dispose();
     }
 }

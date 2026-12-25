@@ -122,6 +122,11 @@ public sealed class GameScene : IUpdatable, IDisposable
     private readonly List<IUpdatable> _updatables = new();
     private bool _disposed;
 
+    /// <summary>
+    /// Gets whether all OpenGL renderers owned by this scene have been disposed (M6-08).
+    /// </summary>
+    public bool IsDisposed => _disposed;
+
     public PlayerInputController PlayerInput => _playerInput;
     public PlayerController PlayerController => _playerController;
     public TeacherController TeacherController => _teacherController;
@@ -204,32 +209,40 @@ public sealed class GameScene : IUpdatable, IDisposable
         _scoreCalculator = new ScoreCalculator();
         _winConditionController = new WinConditionController(_playerController, _collisionService, gameStateManager);
 
-        _backgroundRenderer = new ClassroomBackgroundRenderer();
-        _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
-        _wallClockRenderer = new WallClockRenderer(ClassroomLayout.WallClockPosition);
-        _targetBeaconRenderer = new TargetChairBeaconRenderer(ClassroomLayout.TargetChair.Position);
-        _deskRenderer = new DeskRenderer();
-        _chairRenderer = new ChairRenderer();
-        _playerRenderer = new PlayerRenderer();
-        _teacherRenderer = new TeacherRenderer();
-        _paperProjectileRenderer = new PaperProjectileRenderer();
-
-        // M2-05 / M4 / M5: animated scene objects, timer, player, paper thrower, teacher, and suspicion updated via IUpdatable.
-        // GameplayTimer is registered before SuspicionController so a frame that triggers loss includes that frame's deltaTime.
-        RegisterUpdatable(_windowCloudRenderer);
-        RegisterUpdatable(_wallClockRenderer);
-        RegisterUpdatable(_targetBeaconRenderer);
-        RegisterUpdatable(_gameplayTimer);
-        RegisterUpdatable(_playerController);
-        RegisterUpdatable(_winConditionController);
-        RegisterUpdatable(_paperThrowController);
-        RegisterUpdatable(_teacherController);
-        RegisterUpdatable(_suspicionController);
-
-        if (_gameStateManager is not null)
+        try
         {
-            _gameStateManager.StateChanged += OnGameStateChanged;
-            _gameStateManager.RoundRestarted += ResetRound;
+            _backgroundRenderer = new ClassroomBackgroundRenderer();
+            _windowCloudRenderer = new WindowCloudRenderer(ClassroomLayout.WindowCloudAnchor);
+            _wallClockRenderer = new WallClockRenderer(ClassroomLayout.WallClockPosition);
+            _targetBeaconRenderer = new TargetChairBeaconRenderer(ClassroomLayout.TargetChair.Position);
+            _deskRenderer = new DeskRenderer();
+            _chairRenderer = new ChairRenderer();
+            _playerRenderer = new PlayerRenderer();
+            _teacherRenderer = new TeacherRenderer();
+            _paperProjectileRenderer = new PaperProjectileRenderer();
+
+            // M2-05 / M4 / M5: animated scene objects, timer, player, paper thrower, teacher, and suspicion updated via IUpdatable.
+            // GameplayTimer is registered before SuspicionController so a frame that triggers loss includes that frame's deltaTime.
+            RegisterUpdatable(_windowCloudRenderer);
+            RegisterUpdatable(_wallClockRenderer);
+            RegisterUpdatable(_targetBeaconRenderer);
+            RegisterUpdatable(_gameplayTimer);
+            RegisterUpdatable(_playerController);
+            RegisterUpdatable(_winConditionController);
+            RegisterUpdatable(_paperThrowController);
+            RegisterUpdatable(_teacherController);
+            RegisterUpdatable(_suspicionController);
+
+            if (_gameStateManager is not null)
+            {
+                _gameStateManager.StateChanged += OnGameStateChanged;
+                _gameStateManager.RoundRestarted += ResetRound;
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
         }
     }
 
@@ -397,12 +410,79 @@ public sealed class GameScene : IUpdatable, IDisposable
         }
     }
 
+    /// <summary>
+    /// Verifies that screen-to-world mouse mapping and throw-aiming direction remain consistent across
+    /// arbitrary window resizes and handle zero/minimized client dimensions safely without OpenGL errors (M6-07).
+    /// </summary>
+    public static void VerifyResizeAlignment()
+    {
+        const float Tol = 1e-4f;
+        Vector2i[] testSizes =
+        {
+            new(ClassroomLayout.DefaultWindowWidth, ClassroomLayout.DefaultWindowHeight),
+            new(1280, 720),
+            new(1920, 1080),
+            new(800, 600),
+            new(640, 900)
+        };
+
+        Vector2[] landmarkWorldPoints =
+        {
+            Vector2.Zero,
+            ClassroomLayout.PlayerStartPosition,
+            ClassroomLayout.TeacherStartPosition,
+            ClassroomLayout.TargetChair.Position,
+            ClassroomLayout.BlackboardBounds.Center,
+            new(-1f, 1f),
+            new(1f, -1f)
+        };
+
+        Vector2 referenceAim = PaperThrowController.CalculateThrowDirection(
+            ClassroomLayout.PlayerStartPosition,
+            ClassroomLayout.BlackboardBounds.Center);
+
+        foreach (Vector2i size in testSizes)
+        {
+            foreach (Vector2 expectedWorld in landmarkWorldPoints)
+            {
+                Vector2 pixel = ClassroomLayout.WorldToScreen(expectedWorld, size);
+                bool ok = ClassroomLayout.TryScreenToWorld(pixel, size, out Vector2 actualWorld);
+                if (!ok || (actualWorld - expectedWorld).Length > Tol)
+                {
+                    throw new InvalidOperationException(
+                        $"Resize alignment mismatch at {size}: expected {expectedWorld}, got {actualWorld}.");
+                }
+            }
+
+            Vector2 boardPixel = ClassroomLayout.WorldToScreen(ClassroomLayout.BlackboardBounds.Center, size);
+            Vector2 boardWorldAfterResize = ClassroomLayout.ScreenToWorld(boardPixel, size);
+            Vector2 resizedAim = PaperThrowController.CalculateThrowDirection(
+                ClassroomLayout.PlayerStartPosition,
+                boardWorldAfterResize);
+
+            if ((resizedAim - referenceAim).Length > Tol)
+            {
+                throw new InvalidOperationException(
+                    $"Mouse aiming direction drifted after resize to {size}: expected {referenceAim}, got {resizedAim}.");
+            }
+        }
+
+        // Minimized / zero-sized window check.
+        if (ClassroomLayout.TryScreenToWorld(new Vector2(200f, 150f), Vector2i.Zero, out Vector2 minimizedWorld) ||
+            minimizedWorld != Vector2.Zero)
+        {
+            throw new InvalidOperationException("Minimized (0x0) client size must be rejected safely.");
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
         {
             return;
         }
+
+        _disposed = true;
 
         if (_gameStateManager is not null)
         {
@@ -412,16 +492,14 @@ public sealed class GameScene : IUpdatable, IDisposable
 
         _updatables.Clear();
 
-        _backgroundRenderer.Dispose();
-        _windowCloudRenderer.Dispose();
-        _wallClockRenderer.Dispose();
-        _targetBeaconRenderer.Dispose();
-        _deskRenderer.Dispose();
-        _chairRenderer.Dispose();
-        _playerRenderer.Dispose();
-        _teacherRenderer.Dispose();
-        _paperProjectileRenderer.Dispose();
-
-        _disposed = true;
+        _backgroundRenderer?.Dispose();
+        _windowCloudRenderer?.Dispose();
+        _wallClockRenderer?.Dispose();
+        _targetBeaconRenderer?.Dispose();
+        _deskRenderer?.Dispose();
+        _chairRenderer?.Dispose();
+        _playerRenderer?.Dispose();
+        _teacherRenderer?.Dispose();
+        _paperProjectileRenderer?.Dispose();
     }
 }

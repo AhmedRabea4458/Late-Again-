@@ -31,6 +31,12 @@ public class Game : GameWindow
     private ShaderProgram? shader;
     private GameScene? scene;
     private string _lastHudTitle = string.Empty;
+    private bool _graphicsResourcesReleased;
+
+    /// <summary>
+    /// Gets whether OpenGL scene and shader resources owned by this window have been released (M6-08).
+    /// </summary>
+    public bool AreGraphicsResourcesReleased => _graphicsResourcesReleased;
 
     /// <summary>
     /// Gets the centralized state manager controlling the game lifecycle and valid transitions.
@@ -168,13 +174,13 @@ public class Game : GameWindow
     {
         base.OnLoad();
 
-        // Set the initial viewport using framebuffer dimensions.
-        GL.Viewport(
-            0,
-            0,
-            FramebufferSize.X,
-            FramebufferSize.Y
-        );
+        // Drain any pre-existing benign GL error flag before initializing owned resources.
+        while (GL.GetError() != OpenTK.Graphics.OpenGL4.ErrorCode.NoError)
+        {
+        }
+
+        // Set the initial viewport using framebuffer dimensions (guarded against zero-sized surfaces).
+        UpdateViewport(FramebufferSize.X, FramebufferSize.Y);
 
         // Set the fallback clear color.
         GL.ClearColor(0.12f, 0.08f, 0.18f, 1.0f);
@@ -195,28 +201,41 @@ public class Game : GameWindow
         Console.WriteLine($"GPU Renderer: {renderer}");
         Console.WriteLine("==============================");
 
-        shader = new ShaderProgram(
-            "Shaders/vertex.glsl",
-            "Shaders/fragment.glsl"
-        );
+        try
+        {
+            shader = new ShaderProgram(
+                "Shaders/vertex.glsl",
+                "Shaders/fragment.glsl"
+            );
 
-        // Resolve (and cache) uModel now so a missing uniform fails fast at load time.
-        shader.Use();
-        shader.SetMatrix3(GameScene.ModelUniformName, Matrix3.Identity);
+            // Resolve (and cache) uModel now so a missing uniform fails fast at load time.
+            shader.Use();
+            shader.SetMatrix3(GameScene.ModelUniformName, Matrix3.Identity);
 
-        scene = new GameScene(gameStateManager: StateManager);
-        RegisterUpdatable(scene);
+            scene = new GameScene(gameStateManager: StateManager);
+            RegisterUpdatable(scene);
 
-        // Temporary dummy start until Main Menu UI is implemented.
-        StateManager.StartGame();
-        UpdateWindowHudTitle();
+            // Temporary dummy start until Main Menu UI is implemented.
+            StateManager.StartGame();
+            UpdateWindowHudTitle();
 
-        Console.WriteLine("Shader compiled and linked, and classroom GameScene initialized.");
+            Console.WriteLine("Shader compiled and linked, and classroom GameScene initialized.");
+        }
+        catch
+        {
+            ReleaseGraphicsResources(hasValidGlContext: true);
+            throw;
+        }
     }
 
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
+
+        if (_graphicsResourcesReleased)
+        {
+            return;
+        }
 
         if (KeyboardState.IsKeyPressed(PauseResumeKey))
         {
@@ -235,7 +254,8 @@ public class Game : GameWindow
 
         if (scene is not null)
         {
-            if (CanUpdate)
+            bool hasValidClientArea = WindowState != WindowState.Minimized && ClientSize.X > 0 && ClientSize.Y > 0;
+            if (CanUpdate && hasValidClientArea)
             {
                 scene.PlayerInput.Update(KeyboardState, MouseState, ClientSize);
             }
@@ -281,6 +301,17 @@ public class Game : GameWindow
     {
         base.OnRenderFrame(args);
 
+        // Skip rendering when resources have been released or when the window is minimized to a 0x0 surface (M6-07, M6-08).
+        if (_graphicsResourcesReleased ||
+            WindowState == WindowState.Minimized ||
+            FramebufferSize.X <= 0 ||
+            FramebufferSize.Y <= 0 ||
+            ClientSize.X <= 0 ||
+            ClientSize.Y <= 0)
+        {
+            return;
+        }
+
         GL.Clear(ClearBufferMask.ColorBufferBit);
 
         if (shader is not null && scene is not null)
@@ -292,25 +323,98 @@ public class Game : GameWindow
         SwapBuffers();
     }
 
+    protected override void OnResize(ResizeEventArgs e)
+    {
+        base.OnResize(e);
+
+        // Keep OpenGL viewport synchronized with framebuffer pixel dimensions across window and DPI resizes (M6-07).
+        UpdateViewport(FramebufferSize.X, FramebufferSize.Y);
+    }
+
     protected override void OnFramebufferResize(FramebufferResizeEventArgs e)
     {
         base.OnFramebufferResize(e);
 
-        // Update the viewport when framebuffer size changes.
-        GL.Viewport(0, 0, e.Width, e.Height);
+        // Update the viewport when framebuffer size changes, ignoring zero-sized minimized dimensions (M6-07).
+        UpdateViewport(e.Width, e.Height);
+    }
+
+    private static void UpdateViewport(int framebufferWidth, int framebufferHeight)
+    {
+        if (framebufferWidth <= 0 || framebufferHeight <= 0)
+        {
+            return;
+        }
+
+        GL.Viewport(0, 0, framebufferWidth, framebufferHeight);
     }
 
     protected override void OnUnload()
     {
-        updatables.Clear();
-
-        scene?.Dispose();
-        scene = null;
-
-        shader?.Dispose();
-        shader = null;
+        // Release all owned OpenGL VAOs, VBOs, and shaders once while the GL context is still current (M6-08).
+        ReleaseGraphicsResources(hasValidGlContext: true);
 
         base.OnUnload();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !_graphicsResourcesReleased)
+        {
+            bool contextAvailable = Context is not null;
+            ReleaseGraphicsResources(hasValidGlContext: contextAvailable);
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void ReleaseGraphicsResources(bool hasValidGlContext)
+    {
+        if (_graphicsResourcesReleased)
+        {
+            return;
+        }
+
+        _graphicsResourcesReleased = true;
+        updatables.Clear();
+
+        GameScene? sceneToDispose = scene;
+        scene = null;
+
+        ShaderProgram? shaderToDispose = shader;
+        shader = null;
+
+        if (!hasValidGlContext)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Context is not null && !Context.IsCurrent)
+            {
+                MakeCurrent();
+            }
+
+            // Unbind active VAO, VBO, and shader program so OpenGL frees deleted objects immediately.
+            GL.BindVertexArray(0);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
+            GL.UseProgram(0);
+        }
+        catch (Exception)
+        {
+            // If the native context is already torn down during abnormal exit, avoid masking shutdown.
+            return;
+        }
+
+        try
+        {
+            sceneToDispose?.Dispose();
+        }
+        finally
+        {
+            shaderToDispose?.Dispose();
+        }
     }
 }
 

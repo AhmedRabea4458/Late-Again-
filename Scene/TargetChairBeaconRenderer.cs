@@ -26,10 +26,14 @@ public sealed class TargetChairBeaconRenderer : IUpdatable, IDisposable
     private bool _disposed;
 
     public Vector2 TargetPosition { get; set; }
+    public bool IsDisposed => _disposed;
 
     public TargetChairBeaconRenderer(Vector2 targetPosition)
     {
         TargetPosition = targetPosition;
+
+        try
+        {
 
         _ringOutlineGeometry = Primitives2D.CreateCircle(
             center: Vector2.Zero,
@@ -47,10 +51,18 @@ public sealed class TargetChairBeaconRenderer : IUpdatable, IDisposable
             c: new Vector2( 0.000f, -0.024f),
             color: new Vector3(1.00f, 0.88f, 0.24f));
         _chevronGeometry = SceneMeshBuilder.CreateGeometry(chevron);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public void Update(float deltaTime)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         if (deltaTime <= 0f)
         {
             return;
@@ -105,8 +117,8 @@ public sealed class TargetChairBeaconRenderer : IUpdatable, IDisposable
             return;
         }
 
-        _ringOutlineGeometry.Dispose();
-        _chevronGeometry.Dispose();
         _disposed = true;
+        _ringOutlineGeometry?.Dispose();
+        _chevronGeometry?.Dispose();
     }
 }

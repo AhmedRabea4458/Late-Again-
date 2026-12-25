@@ -18,8 +18,12 @@ public sealed class ChairRenderer : IDisposable
     private readonly Geometry _targetOutlineGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public ChairRenderer()
     {
+        try
+        {
         _standardFillGeometry = BuildChairFill(
             backrestBottom: new Vector3(0.32f, 0.41f, 0.52f),
             backrestTop: new Vector3(0.40f, 0.51f, 0.64f),
@@ -35,6 +39,12 @@ public sealed class ChairRenderer : IDisposable
 
         _standardOutlineGeometry = BuildChairOutline(new Vector3(0.15f, 0.18f, 0.22f));
         _targetOutlineGeometry = BuildChairOutline(new Vector3(0.98f, 0.94f, 0.55f));
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -103,10 +113,10 @@ public sealed class ChairRenderer : IDisposable
             return;
         }
 
-        _standardFillGeometry.Dispose();
-        _targetFillGeometry.Dispose();
-        _standardOutlineGeometry.Dispose();
-        _targetOutlineGeometry.Dispose();
         _disposed = true;
+        _standardFillGeometry?.Dispose();
+        _targetFillGeometry?.Dispose();
+        _standardOutlineGeometry?.Dispose();
+        _targetOutlineGeometry?.Dispose();
     }
 }

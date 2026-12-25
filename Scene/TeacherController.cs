@@ -14,8 +14,14 @@ public sealed class TeacherController : IUpdatable
     public const float DefaultScanningDuration = 4.0f;
     public const float DefaultDistractionDuration = 2.5f;
     public const float DefaultMaxVisionRange = 1.1f;
+    public const float DefaultInvestigationMoveSpeed = 0.18f;
 
     private const float ZeroLengthEpsilonSq = 1e-12f;
+    private const float InvestigationStopDistance = 0.08f;
+
+    // Safe front-of-classroom walking bounds during distraction investigation (clear of Desk_Teacher at X >= 0.43).
+    private static readonly AxisAlignedBox InvestigationWalkBounds =
+        new(new Vector2(-0.26f, 0.18f), new Vector2(0.38f, 0.30f));
 
     private static readonly Vector2[] DefaultScanningDirections =
     {
@@ -29,6 +35,7 @@ public sealed class TeacherController : IUpdatable
     private float _resumeElapsedTime;
     private bool _restoringFromDistraction;
     private Vector2 _distractionTarget;
+    private float _activeInvestigationDuration = DefaultDistractionDuration;
 
     /// <summary>
     /// Gets the teacher's current behavior state (M4-05).
@@ -61,9 +68,25 @@ public sealed class TeacherController : IUpdatable
     public float ScanningDuration { get; set; } = DefaultScanningDuration;
 
     /// <summary>
-    /// Gets or sets the duration in seconds of the <see cref="TeacherState.InvestigatingDistraction"/> state (M4-05).
+    /// Gets or sets the fallback duration in seconds of the <see cref="TeacherState.InvestigatingDistraction"/> state (M4-05, M5-08).
     /// </summary>
     public float DistractionDuration { get; set; } = DefaultDistractionDuration;
+
+    /// <summary>
+    /// Gets the active duration in seconds for the current distraction investigation (M5-08).
+    /// </summary>
+    public float ActiveInvestigationDuration => _activeInvestigationDuration;
+
+    /// <summary>
+    /// Gets the world-space impact target currently being investigated during <see cref="TeacherState.InvestigatingDistraction"/> (M5-08).
+    /// </summary>
+    public Vector2 InvestigationTarget => _distractionTarget;
+
+    /// <summary>
+    /// Gets or sets the speed (in world units per second) at which the teacher steps within the front teacher zone
+    /// toward an investigated distraction target (M5-08).
+    /// </summary>
+    public float InvestigationMoveSpeed { get; set; } = DefaultInvestigationMoveSpeed;
 
     /// <summary>
     /// Gets the sequence of normalized directions swept during <see cref="TeacherState.Scanning"/> (M4-07).
@@ -131,23 +154,32 @@ public sealed class TeacherController : IUpdatable
     }
 
     /// <summary>
-    /// Interrupts the normal Teaching/Scanning cycle to investigate a distraction at <paramref name="distractionPosition"/>.
-    /// Restores the interrupted state and elapsed timer once <see cref="DistractionDuration"/> expires (M4-05).
+    /// Receives a <see cref="DistractionEvent"/> from a paper impact, transitioning into
+    /// <see cref="TeacherState.InvestigatingDistraction"/> for the event's configured duration
+    /// and restoring the normal timed cycle once investigation completes (M5-07, M5-08).
     /// </summary>
-    public void TriggerDistraction(Vector2 distractionPosition)
+    public void ReceiveDistraction(DistractionEvent distractionEvent)
     {
-        if (!float.IsFinite(distractionPosition.X) || !float.IsFinite(distractionPosition.Y))
+        Vector2 target = distractionEvent.ImpactPosition;
+        if (!float.IsFinite(target.X) || !float.IsFinite(target.Y))
         {
             return;
         }
 
-        if (CurrentState != TeacherState.InvestigatingDistraction)
+        float resolvedDuration = float.IsFinite(distractionEvent.DurationSeconds) && distractionEvent.DurationSeconds > 0f
+            ? distractionEvent.DurationSeconds
+            : (float.IsFinite(DistractionDuration) && DistractionDuration > 0f ? DistractionDuration : DefaultDistractionDuration);
+
+        // Only snapshot the normal Teaching/Scanning state; repeated distractions while already investigating
+        // update the target and restart the investigation timer without corrupting _resumeState.
+        if (CurrentState is TeacherState.Teaching or TeacherState.Scanning)
         {
             _resumeState = CurrentState;
             _resumeElapsedTime = StateElapsedTime;
         }
 
-        _distractionTarget = distractionPosition;
+        _distractionTarget = target;
+        _activeInvestigationDuration = resolvedDuration;
 
         if (CurrentState == TeacherState.InvestigatingDistraction)
         {
@@ -157,6 +189,24 @@ public sealed class TeacherController : IUpdatable
         }
 
         TransitionTo(TeacherState.InvestigatingDistraction);
+    }
+
+    /// <summary>
+    /// Interrupts the normal Teaching/Scanning cycle to investigate a distraction at <paramref name="distractionPosition"/>
+    /// using <see cref="DistractionDuration"/> (M4-05, M5-08).
+    /// </summary>
+    public void TriggerDistraction(Vector2 distractionPosition)
+    {
+        if (!float.IsFinite(distractionPosition.X) || !float.IsFinite(distractionPosition.Y))
+        {
+            return;
+        }
+
+        float duration = float.IsFinite(DistractionDuration) && DistractionDuration > 0f
+            ? DistractionDuration
+            : DefaultDistractionDuration;
+
+        ReceiveDistraction(new DistractionEvent(distractionPosition, duration));
     }
 
     /// <summary>
@@ -208,6 +258,7 @@ public sealed class TeacherController : IUpdatable
                 break;
 
             case TeacherState.Scanning:
+                Position = TeachingPosition;
                 UpdateScanningDirection();
                 break;
 
@@ -241,14 +292,42 @@ public sealed class TeacherController : IUpdatable
 
             case TeacherState.InvestigatingDistraction:
                 StateElapsedTime += deltaTime;
+                StepTowardDistractionTarget(deltaTime);
                 SetFacingDirection(_distractionTarget - Position);
-                if (DistractionDuration <= 0f || StateElapsedTime >= DistractionDuration)
+                if (_activeInvestigationDuration <= 0f || StateElapsedTime >= _activeInvestigationDuration)
                 {
                     _restoringFromDistraction = true;
                     TransitionTo(_resumeState);
                 }
                 break;
         }
+    }
+
+    private void StepTowardDistractionTarget(float deltaTime)
+    {
+        float speed = float.IsFinite(InvestigationMoveSpeed) ? MathF.Max(0f, InvestigationMoveSpeed) : 0f;
+        if (speed <= 0f)
+        {
+            return;
+        }
+
+        Vector2 toTarget = _distractionTarget - Position;
+        float distance = toTarget.Length;
+        if (!float.IsFinite(distance) || distance <= InvestigationStopDistance)
+        {
+            return;
+        }
+
+        float maxMove = MathF.Min(speed * deltaTime, distance - InvestigationStopDistance);
+        if (maxMove <= 0f)
+        {
+            return;
+        }
+
+        Vector2 proposed = Position + ((toTarget / distance) * maxMove);
+        Position = new Vector2(
+            Math.Clamp(proposed.X, InvestigationWalkBounds.Min.X, InvestigationWalkBounds.Max.X),
+            Math.Clamp(proposed.Y, InvestigationWalkBounds.Min.Y, InvestigationWalkBounds.Max.Y));
     }
 
     private void ExitState(TeacherState state)

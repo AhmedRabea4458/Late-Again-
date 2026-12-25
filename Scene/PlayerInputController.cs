@@ -35,6 +35,11 @@ public sealed class PlayerInputController
     public Vector2 MouseWorldPosition { get; private set; }
 
     /// <summary>
+    /// Gets whether <see cref="MouseWorldPosition"/> was produced from valid positive viewport dimensions and finite mouse coordinates.
+    /// </summary>
+    public bool HasValidMouseWorldPosition { get; private set; }
+
+    /// <summary>
     /// Gets whether the left mouse button is currently held down.
     /// </summary>
     public bool IsLeftClickHeld { get; private set; }
@@ -87,9 +92,11 @@ public sealed class PlayerInputController
         MoveInput = moveInput;
         IsCrouchPressed = isCrouchPressed;
         MouseScreenPosition = mouseScreenPosition;
-        MouseWorldPosition = viewportSize.X > 0 && viewportSize.Y > 0
-            ? ClassroomLayout.ScreenToWorld(mouseScreenPosition, viewportSize)
-            : Vector2.Zero;
+        HasValidMouseWorldPosition = ClassroomLayout.TryScreenToWorld(
+            mouseScreenPosition,
+            viewportSize,
+            out Vector2 mouseWorldPosition);
+        MouseWorldPosition = mouseWorldPosition;
         IsLeftClickHeld = isLeftClickHeld;
         IsLeftClickPressed = isLeftClickPressed;
     }

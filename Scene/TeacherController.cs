@@ -210,6 +210,22 @@ public sealed class TeacherController : IUpdatable
     }
 
     /// <summary>
+    /// Resets the teacher back to the initial <see cref="TeacherState.Teaching"/> state and position for a new round.
+    /// </summary>
+    public void Reset()
+    {
+        _restoringFromDistraction = false;
+        _resumeState = TeacherState.Teaching;
+        _resumeElapsedTime = 0f;
+        _distractionTarget = Vector2.Zero;
+        _activeInvestigationDuration = float.IsFinite(DistractionDuration) && DistractionDuration > 0f
+            ? DistractionDuration
+            : DefaultDistractionDuration;
+        CurrentState = TeacherState.Teaching;
+        EnterState(TeacherState.Teaching);
+    }
+
+    /// <summary>
     /// Advances the active teacher behavior state by <paramref name="deltaTime"/> seconds.
     /// </summary>
     public void Update(float deltaTime)

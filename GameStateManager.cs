@@ -8,6 +8,16 @@ public sealed class GameStateManager
     private bool _isTransitioning;
 
     /// <summary>
+    /// Raised after a valid state transition completes (<c>previousState, newState</c>).
+    /// </summary>
+    public event System.Action<GameState, GameState>? StateChanged;
+
+    /// <summary>
+    /// Raised when a round is restarted via <see cref="RestartGame"/>.
+    /// </summary>
+    public event System.Action? RoundRestarted;
+
+    /// <summary>
     /// Gets the current game state. Initializes to <see cref="GameState.MainMenu"/>.
     /// </summary>
     public GameState CurrentState { get; private set; } = GameState.MainMenu;
@@ -43,6 +53,37 @@ public sealed class GameStateManager
     public bool LoseGame() => CurrentState == GameState.Playing && TryTransition(GameState.Lost);
 
     /// <summary>
+    /// Restarts the current round in <see cref="GameState.Playing"/> from any state
+    /// and notifies listeners via <see cref="RoundRestarted"/>.
+    /// </summary>
+    public bool RestartGame()
+    {
+        if (_isTransitioning)
+        {
+            return false;
+        }
+
+        GameState previousState = CurrentState;
+        _isTransitioning = true;
+        try
+        {
+            CurrentState = GameState.Playing;
+        }
+        finally
+        {
+            _isTransitioning = false;
+        }
+
+        if (previousState != GameState.Playing)
+        {
+            StateChanged?.Invoke(previousState, GameState.Playing);
+        }
+
+        RoundRestarted?.Invoke();
+        return true;
+    }
+
+    /// <summary>
     /// Attempts to transition from the current state to <paramref name="nextState"/>.
     /// Returns <see langword="false"/> without mutating state if the transition is invalid or already in progress.
     /// </summary>
@@ -53,16 +94,19 @@ public sealed class GameStateManager
             return false;
         }
 
+        GameState previousState = CurrentState;
         _isTransitioning = true;
         try
         {
             CurrentState = nextState;
-            return true;
         }
         finally
         {
             _isTransitioning = false;
         }
+
+        StateChanged?.Invoke(previousState, nextState);
+        return true;
     }
 
     private static bool IsValidTransition(GameState currentState, GameState nextState) =>

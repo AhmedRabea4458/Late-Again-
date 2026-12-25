@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.Common;
+using OpenTK.Windowing.GraphicsLibraryFramework;
 using OpenTK.Graphics.OpenGL4;
 using LateAgain.Graphics;
 using LateAgain.Scene;
@@ -15,10 +16,21 @@ public class Game : GameWindow
     // M2-03 / M2-04: clamp extreme frame-time spikes (e.g. window drag or debugger pause) in seconds.
     public const float MaxDeltaTimeSeconds = 0.1f;
 
+    /// <summary>
+    /// Keyboard key used to toggle pause and resume during active gameplay (M5-11).
+    /// </summary>
+    public const Keys PauseResumeKey = Keys.Escape;
+
+    /// <summary>
+    /// Keyboard key used to restart the current round while paused or after round completion.
+    /// </summary>
+    public const Keys RestartRoundKey = Keys.R;
+
     private readonly List<IUpdatable> updatables = new();
 
     private ShaderProgram? shader;
     private GameScene? scene;
+    private string _lastHudTitle = string.Empty;
 
     /// <summary>
     /// Gets the centralized state manager controlling the game lifecycle and valid transitions.
@@ -54,6 +66,38 @@ public class Game : GameWindow
     /// Gets whether time-dependent scene updates are permitted to run on the current frame.
     /// </summary>
     public bool CanUpdate => StateManager.IsPlaying;
+
+    /// <summary>
+    /// Toggles between <see cref="GameState.Playing"/> and <see cref="GameState.Paused"/> without affecting Won/Lost/MainMenu states (M5-11).
+    /// </summary>
+    public bool TogglePause()
+    {
+        if (CurrentState == GameState.Playing)
+        {
+            bool paused = StateManager.PauseGame();
+            if (paused)
+            {
+                scene?.PlayerInput.Clear();
+            }
+            return paused;
+        }
+
+        if (CurrentState == GameState.Paused)
+        {
+            return StateManager.ResumeGame();
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Restarts the round and resets gameplay inventory, timer, suspicion, and score.
+    /// </summary>
+    public bool RestartRound()
+    {
+        scene?.PlayerInput.Clear();
+        return StateManager.RestartGame();
+    }
 
     /// <summary>
     /// Gets the most recent clamped frame delta time in seconds measured by <see cref="OnUpdateFrame"/>.
@@ -165,6 +209,7 @@ public class Game : GameWindow
 
         // Temporary dummy start until Main Menu UI is implemented.
         StateManager.StartGame();
+        UpdateWindowHudTitle();
 
         Console.WriteLine("Shader compiled and linked, and classroom GameScene initialized.");
     }
@@ -172,6 +217,17 @@ public class Game : GameWindow
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
+
+        if (KeyboardState.IsKeyPressed(PauseResumeKey))
+        {
+            TogglePause();
+        }
+
+        if ((CurrentState is GameState.Paused or GameState.Won or GameState.Lost) &&
+            KeyboardState.IsKeyPressed(RestartRoundKey))
+        {
+            RestartRound();
+        }
 
         // OpenTK's FrameEventArgs.Time reports elapsed time since the last update in seconds.
         float deltaTime = ComputeDeltaTimeSeconds(args.Time);
@@ -190,6 +246,35 @@ public class Game : GameWindow
         }
 
         UpdateScene(deltaTime);
+        UpdateWindowHudTitle();
+    }
+
+    private void UpdateWindowHudTitle()
+    {
+        if (scene is null)
+        {
+            return;
+        }
+
+        string formattedTime = scene.GameplayTimer.FormatElapsedTime();
+        string nextTitle = CurrentState switch
+        {
+            GameState.Paused =>
+                $"Late Again! | PAUSED | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
+                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Resume | R: Restart",
+            GameState.Won or GameState.Lost =>
+                $"Late Again! | {(CurrentState == GameState.Won ? "WON" : "LOST")} | Score: {scene.FinalScore ?? 0} | " +
+                $"Time: {formattedTime} | Max Suspicion: {scene.MaxSuspicionReached:0}% | Throws: {scene.PaperThrowsUsed} | R: Restart",
+            _ =>
+                $"Late Again! | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
+                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Pause"
+        };
+
+        if (!string.Equals(nextTitle, _lastHudTitle, StringComparison.Ordinal))
+        {
+            _lastHudTitle = nextTitle;
+            Title = nextTitle;
+        }
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)

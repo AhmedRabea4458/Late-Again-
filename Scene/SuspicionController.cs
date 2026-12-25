@@ -11,8 +11,8 @@ public sealed class SuspicionController : IUpdatable
     public const float MinSuspicion = 0f;
     public const float MaxSuspicion = 100f;
 
-    public const float DefaultStandingAccumulationRate = 40f;
-    public const float DefaultCrouchingAccumulationRate = 18f;
+    public const float DefaultStandingAccumulationRate = 10f;
+    public const float DefaultCrouchingAccumulationRate = 4f;
     public const float DefaultRecoveryRate = 25f;
 
     private readonly PlayerController _playerController;

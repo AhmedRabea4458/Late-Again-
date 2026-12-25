@@ -19,8 +19,12 @@ public sealed class PaperProjectileRenderer : IDisposable
     private readonly Geometry _creaseLineGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public PaperProjectileRenderer()
     {
+        try
+        {
         // Slightly faceted 14-segment circle silhouette gives a crumpled paper-ball feel.
         _outerRimGeometry = Primitives2D.CreateCircle(
             center: Vector2.Zero,
@@ -43,6 +47,12 @@ public sealed class PaperProjectileRenderer : IDisposable
         SceneMeshBuilder.AppendLine(creases, new Vector2( 0.14f, -0.10f), new Vector2( 0.48f,  0.34f), creaseColor);
         SceneMeshBuilder.AppendLine(creases, new Vector2(-0.18f, -0.50f), new Vector2( 0.22f,  0.24f), creaseColor);
         _creaseLineGeometry = SceneMeshBuilder.CreateGeometry(creases);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -109,9 +119,9 @@ public sealed class PaperProjectileRenderer : IDisposable
             return;
         }
 
-        _outerRimGeometry.Dispose();
-        _innerCoreGeometry.Dispose();
-        _creaseLineGeometry.Dispose();
         _disposed = true;
+        _outerRimGeometry?.Dispose();
+        _innerCoreGeometry?.Dispose();
+        _creaseLineGeometry?.Dispose();
     }
 }

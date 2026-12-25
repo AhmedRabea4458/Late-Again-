@@ -17,8 +17,12 @@ public sealed class DeskRenderer : IDisposable
     private readonly Geometry _outlineGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public DeskRenderer()
     {
+        try
+        {
         _studentFillGeometry = BuildDeskFill(
             topLight: new Vector3(0.76f, 0.57f, 0.35f),
             topDark: new Vector3(0.66f, 0.48f, 0.28f),
@@ -36,6 +40,12 @@ public sealed class DeskRenderer : IDisposable
         SceneMeshBuilder.AppendRectOutline(outlines, -0.50f, 0.05f, 0.50f, 0.50f, outlineColor);
         SceneMeshBuilder.AppendRectOutline(outlines, -0.44f, -0.15f, 0.44f, 0.05f, outlineColor);
         _outlineGeometry = SceneMeshBuilder.CreateGeometry(outlines);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -88,9 +98,9 @@ public sealed class DeskRenderer : IDisposable
             return;
         }
 
-        _studentFillGeometry.Dispose();
-        _teacherFillGeometry.Dispose();
-        _outlineGeometry.Dispose();
         _disposed = true;
+        _studentFillGeometry?.Dispose();
+        _teacherFillGeometry?.Dispose();
+        _outlineGeometry?.Dispose();
     }
 }

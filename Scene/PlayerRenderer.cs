@@ -24,8 +24,12 @@ public sealed class PlayerRenderer : IDisposable
     private readonly Geometry _eyeGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public PlayerRenderer()
     {
+        try
+        {
         var body = new List<float>(270);
 
         Vector3 shoeColor = new(0.92f, 0.92f, 0.95f);
@@ -77,6 +81,12 @@ public sealed class PlayerRenderer : IDisposable
             color: new Vector3(0.12f, 0.13f, 0.16f),
             segments: 10,
             filled: true);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -136,9 +146,9 @@ public sealed class PlayerRenderer : IDisposable
             return;
         }
 
-        _bodyGeometry.Dispose();
-        _headGeometry.Dispose();
-        _eyeGeometry.Dispose();
         _disposed = true;
+        _bodyGeometry?.Dispose();
+        _headGeometry?.Dispose();
+        _eyeGeometry?.Dispose();
     }
 }

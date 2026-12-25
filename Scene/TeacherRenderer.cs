@@ -21,8 +21,12 @@ public sealed class TeacherRenderer : IDisposable
     private readonly Geometry _pointerGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public TeacherRenderer()
     {
+        try
+        {
         var body = new List<float>(300);
 
         Vector3 shoeColor = new(0.16f, 0.14f, 0.13f);
@@ -81,6 +85,12 @@ public sealed class TeacherRenderer : IDisposable
             startPosition: new Vector2(0.046f, 0.023f),
             endPosition: new Vector2(0.095f, 0.078f),
             color: new Vector3(0.88f, 0.72f, 0.38f));
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -132,10 +142,10 @@ public sealed class TeacherRenderer : IDisposable
             return;
         }
 
-        _bodyGeometry.Dispose();
-        _headGeometry.Dispose();
-        _glassesGeometry.Dispose();
-        _pointerGeometry.Dispose();
         _disposed = true;
+        _bodyGeometry?.Dispose();
+        _headGeometry?.Dispose();
+        _glassesGeometry?.Dispose();
+        _pointerGeometry?.Dispose();
     }
 }

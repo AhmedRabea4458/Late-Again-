@@ -34,21 +34,32 @@ public sealed class WindowCloudRenderer : IUpdatable, IDisposable
     private bool _disposed;
 
     public Vector2 AnchorPosition { get; set; }
+    public bool IsDisposed => _disposed;
 
     public WindowCloudRenderer(Vector2 anchorPosition)
     {
         AnchorPosition = anchorPosition;
 
-        _puffGeometry = Primitives2D.CreateCircle(
-            center: Vector2.Zero,
-            radius: 1f,
-            color: new Vector3(0.96f, 0.98f, 1.00f),
-            segments: 20,
-            filled: true);
+        try
+        {
+            _puffGeometry = Primitives2D.CreateCircle(
+                center: Vector2.Zero,
+                radius: 1f,
+                color: new Vector3(0.96f, 0.98f, 1.00f),
+                segments: 20,
+                filled: true);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public void Update(float deltaTime)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         if (deltaTime <= 0f)
         {
             return;
@@ -95,7 +106,7 @@ public sealed class WindowCloudRenderer : IUpdatable, IDisposable
             return;
         }
 
-        _puffGeometry.Dispose();
         _disposed = true;
+        _puffGeometry?.Dispose();
     }
 }

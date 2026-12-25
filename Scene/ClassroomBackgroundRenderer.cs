@@ -19,8 +19,12 @@ public sealed class ClassroomBackgroundRenderer : IDisposable
     private readonly Geometry _windowOverlayLineGeometry;
     private bool _disposed;
 
+    public bool IsDisposed => _disposed;
+
     public ClassroomBackgroundRenderer()
     {
+        try
+        {
         var fills = new List<float>(512);
         var lines = new List<float>(256);
 
@@ -177,6 +181,12 @@ public sealed class ClassroomBackgroundRenderer : IDisposable
 
         _windowOverlayFillGeometry = SceneMeshBuilder.CreateGeometry(windowOverlayFills);
         _windowOverlayLineGeometry = SceneMeshBuilder.CreateGeometry(windowOverlayLines);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -225,11 +235,11 @@ public sealed class ClassroomBackgroundRenderer : IDisposable
             return;
         }
 
-        _backdropFillGeometry.Dispose();
-        _backdropLineGeometry.Dispose();
-        _doorknobGeometry.Dispose();
-        _windowOverlayFillGeometry.Dispose();
-        _windowOverlayLineGeometry.Dispose();
         _disposed = true;
+        _backdropFillGeometry?.Dispose();
+        _backdropLineGeometry?.Dispose();
+        _doorknobGeometry?.Dispose();
+        _windowOverlayFillGeometry?.Dispose();
+        _windowOverlayLineGeometry?.Dispose();
     }
 }

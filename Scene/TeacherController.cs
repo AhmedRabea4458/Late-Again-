@@ -15,6 +15,7 @@ public sealed class TeacherController : IUpdatable
     public const float DefaultDistractionDuration = 2.5f;
     public const float DefaultMaxVisionRange = 1.1f;
     public const float DefaultInvestigationMoveSpeed = 0.18f;
+    public const float DefaultTurnSpeedRadians = 4.5f;
 
     private const float ZeroLengthEpsilonSq = 1e-12f;
     private const float InvestigationStopDistance = 0.08f;
@@ -35,6 +36,7 @@ public sealed class TeacherController : IUpdatable
     private float _resumeElapsedTime;
     private bool _restoringFromDistraction;
     private Vector2 _distractionTarget;
+    private Vector2 _targetFacingDirection = ClassroomLayout.TeacherInitialFacing;
     private float _activeInvestigationDuration = DefaultDistractionDuration;
 
     /// <summary>
@@ -109,6 +111,11 @@ public sealed class TeacherController : IUpdatable
     public Vector2 VisionDirection { get; private set; } = Vector2.UnitX;
 
     /// <summary>
+    /// Gets or sets the angular turn speed in radians per second used for smooth facing transitions.
+    /// </summary>
+    public float TurnSpeedRadians { get; set; } = DefaultTurnSpeedRadians;
+
+    /// <summary>
     /// Gets or sets the teacher's maximum vision range in world units (M4-08).
     /// </summary>
     public float MaxVisionRange { get; set; } = DefaultMaxVisionRange;
@@ -151,6 +158,73 @@ public sealed class TeacherController : IUpdatable
         Vector2 normalized = direction / MathF.Sqrt(lengthSq);
         FacingDirection = normalized;
         VisionDirection = normalized;
+        _targetFacingDirection = normalized;
+    }
+
+    private void SetTargetFacingDirection(Vector2 direction)
+    {
+        if (!float.IsFinite(direction.X) || !float.IsFinite(direction.Y))
+        {
+            return;
+        }
+
+        float lengthSq = direction.LengthSquared;
+        if (lengthSq <= ZeroLengthEpsilonSq)
+        {
+            return;
+        }
+
+        _targetFacingDirection = direction / MathF.Sqrt(lengthSq);
+    }
+
+    private void StepFacingTowardTarget(float deltaTime)
+    {
+        float turnSpeed = float.IsFinite(TurnSpeedRadians) ? MathF.Max(0f, TurnSpeedRadians) : 0f;
+        if (turnSpeed <= 0f)
+        {
+            FacingDirection = _targetFacingDirection;
+            VisionDirection = _targetFacingDirection;
+            return;
+        }
+
+        float currentAngle = MathF.Atan2(FacingDirection.Y, FacingDirection.X);
+        float targetAngle = MathF.Atan2(_targetFacingDirection.Y, _targetFacingDirection.X);
+
+        float diff = targetAngle - currentAngle;
+        while (diff > MathF.PI) diff -= MathF.Tau;
+        while (diff < -MathF.PI) diff += MathF.Tau;
+
+        float maxStep = turnSpeed * deltaTime;
+        float nextAngle = MathF.Abs(diff) <= maxStep
+            ? targetAngle
+            : currentAngle + MathF.Sign(diff) * maxStep;
+
+        Vector2 nextDir = new(MathF.Cos(nextAngle), MathF.Sin(nextAngle));
+        FacingDirection = nextDir;
+        VisionDirection = nextDir;
+    }
+
+    private void StepPositionToward(Vector2 target, float deltaTime)
+    {
+        float speed = float.IsFinite(InvestigationMoveSpeed) ? MathF.Max(0f, InvestigationMoveSpeed) : 0f;
+        if (speed <= 0f)
+        {
+            Position = target;
+            return;
+        }
+
+        Vector2 toTarget = target - Position;
+        float distance = toTarget.Length;
+        if (!float.IsFinite(distance) || distance <= 1e-4f)
+        {
+            Position = target;
+            return;
+        }
+
+        float maxMove = speed * deltaTime;
+        Position = distance <= maxMove
+            ? target
+            : Position + ((toTarget / distance) * maxMove);
     }
 
     /// <summary>
@@ -184,7 +258,7 @@ public sealed class TeacherController : IUpdatable
         if (CurrentState == TeacherState.InvestigatingDistraction)
         {
             StateElapsedTime = 0f;
-            SetFacingDirection(_distractionTarget - Position);
+            SetTargetFacingDirection(_distractionTarget - Position);
             return;
         }
 
@@ -269,17 +343,15 @@ public sealed class TeacherController : IUpdatable
         switch (state)
         {
             case TeacherState.Teaching:
-                Position = TeachingPosition;
-                SetFacingDirection(TeachingFacingDirection);
+                SetTargetFacingDirection(TeachingFacingDirection);
                 break;
 
             case TeacherState.Scanning:
-                Position = TeachingPosition;
-                UpdateScanningDirection();
+                UpdateScanningDirection(snapImmediately: false);
                 break;
 
             case TeacherState.InvestigatingDistraction:
-                SetFacingDirection(_distractionTarget - Position);
+                SetTargetFacingDirection(_distractionTarget - Position);
                 break;
         }
     }
@@ -289,7 +361,9 @@ public sealed class TeacherController : IUpdatable
         switch (state)
         {
             case TeacherState.Teaching:
-                Position = TeachingPosition;
+                StepPositionToward(TeachingPosition, deltaTime);
+                SetTargetFacingDirection(TeachingFacingDirection);
+                StepFacingTowardTarget(deltaTime);
                 StateElapsedTime += deltaTime;
                 if (TeachingDuration <= 0f || StateElapsedTime >= TeachingDuration)
                 {
@@ -298,8 +372,10 @@ public sealed class TeacherController : IUpdatable
                 break;
 
             case TeacherState.Scanning:
+                StepPositionToward(TeachingPosition, deltaTime);
                 StateElapsedTime += deltaTime;
-                UpdateScanningDirection();
+                UpdateScanningDirection(snapImmediately: false);
+                StepFacingTowardTarget(deltaTime);
                 if (ScanningDuration <= 0f || StateElapsedTime >= ScanningDuration)
                 {
                     TransitionTo(TeacherState.Teaching);
@@ -309,7 +385,8 @@ public sealed class TeacherController : IUpdatable
             case TeacherState.InvestigatingDistraction:
                 StateElapsedTime += deltaTime;
                 StepTowardDistractionTarget(deltaTime);
-                SetFacingDirection(_distractionTarget - Position);
+                SetTargetFacingDirection(_distractionTarget - Position);
+                StepFacingTowardTarget(deltaTime);
                 if (_activeInvestigationDuration <= 0f || StateElapsedTime >= _activeInvestigationDuration)
                 {
                     _restoringFromDistraction = true;
@@ -352,7 +429,7 @@ public sealed class TeacherController : IUpdatable
         _ = state;
     }
 
-    private void UpdateScanningDirection()
+    private void UpdateScanningDirection(bool snapImmediately = true)
     {
         if (_scanningDirections.Length == 0)
         {
@@ -364,7 +441,14 @@ public sealed class TeacherController : IUpdatable
             : 0f;
 
         int index = Math.Clamp((int)(progress * _scanningDirections.Length), 0, _scanningDirections.Length - 1);
-        SetFacingDirection(_scanningDirections[index]);
+        if (snapImmediately)
+        {
+            SetFacingDirection(_scanningDirections[index]);
+        }
+        else
+        {
+            SetTargetFacingDirection(_scanningDirections[index]);
+        }
     }
 
     private static Vector2[] CopyValidDirections(IReadOnlyList<Vector2> directions)

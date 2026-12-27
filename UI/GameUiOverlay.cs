@@ -198,6 +198,7 @@ public sealed class GameUiOverlay : IDisposable
 
             case GameState.Playing:
                 DrawHighSuspicionPerimeterFeedback(scene);
+                DrawAimReticle(scene);
                 DrawInGameHud(scene);
                 break;
 
@@ -609,6 +610,40 @@ public sealed class GameUiOverlay : IDisposable
             hoverColor: new Vector3(0.58f, 0.24f, 0.28f),
             borderColor: new Vector3(0.86f, 0.44f, 0.48f),
             textColor: new Vector3(0.98f, 0.94f, 0.94f));
+    }
+
+    /// <summary>
+    /// Draws a subtle crosshair reticle at the mouse cursor world position during active gameplay.
+    /// </summary>
+    private void DrawAimReticle(GameScene scene)
+    {
+        if (!_hasValidMousePosition ||
+            !ClassroomLayout.WorldBounds.Contains(_mouseUiPosition) ||
+            _mouseUiPosition.Y >= 0.885f)
+        {
+            return;
+        }
+
+        bool hasPaper = scene.RemainingPaperCount > 0;
+        Vector3 reticleColor = hasPaper
+            ? new Vector3(0.98f, 0.92f, 0.42f)
+            : new Vector3(0.62f, 0.44f, 0.44f);
+
+        float cx = _mouseUiPosition.X;
+        float cy = _mouseUiPosition.Y;
+        float thickY = 0.004f;
+        float thickX = thickY * _uiRenderer.AspectScaleX;
+        float innerGapY = 0.010f;
+        float innerGapX = innerGapY * _uiRenderer.AspectScaleX;
+        float outerLenY = 0.028f;
+        float outerLenX = outerLenY * _uiRenderer.AspectScaleX;
+
+        // Four subtle crosshair ticks + tiny center dot.
+        _uiRenderer.DrawRect(cx - outerLenX, cy - thickY * 0.5f, cx - innerGapX, cy + thickY * 0.5f, reticleColor);
+        _uiRenderer.DrawRect(cx + innerGapX, cy - thickY * 0.5f, cx + outerLenX, cy + thickY * 0.5f, reticleColor);
+        _uiRenderer.DrawRect(cx - thickX * 0.5f, cy - outerLenY, cx + thickX * 0.5f, cy - innerGapY, reticleColor);
+        _uiRenderer.DrawRect(cx - thickX * 0.5f, cy + innerGapY, cx + thickX * 0.5f, cy + outerLenY, reticleColor);
+        _uiRenderer.DrawRect(cx - thickX * 0.5f, cy - thickY * 0.5f, cx + thickX * 0.5f, cy + thickY * 0.5f, reticleColor);
     }
 
     private bool IsHovered(AxisAlignedBox buttonBounds) =>

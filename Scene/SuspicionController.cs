@@ -11,13 +11,15 @@ public sealed class SuspicionController : IUpdatable
     public const float MinSuspicion = 0f;
     public const float MaxSuspicion = 100f;
 
-    public const float DefaultStandingAccumulationRate = 10f;
-    public const float DefaultCrouchingAccumulationRate = 4f;
-    public const float DefaultRecoveryRate = 25f;
+    public const float DefaultStandingAccumulationRate = 30f;
+    public const float DefaultCrouchingAccumulationRate = 12f;
+    public const float DefaultRecoveryRate = 6f;
+    public const float DefaultRecoveryGraceDuration = 0.75f;
 
     private readonly PlayerController _playerController;
     private readonly TeacherController _teacherController;
     private readonly GameStateManager? _gameStateManager;
+    private float _timeSinceLastDetected;
 
     /// <summary>
     /// Gets the current suspicion value clamped to <c>[0, 100]</c> (exposed for future HUD integration).
@@ -48,6 +50,11 @@ public sealed class SuspicionController : IUpdatable
     /// Gets or sets the suspicion decay per second while not detected (M4-12).
     /// </summary>
     public float RecoveryRate { get; set; } = DefaultRecoveryRate;
+
+    /// <summary>
+    /// Gets or sets the brief grace period (in seconds) after leaving sight before suspicion starts decaying.
+    /// </summary>
+    public float RecoveryGraceDuration { get; set; } = DefaultRecoveryGraceDuration;
 
     /// <summary>
     /// Gets whether the lose state trigger has already fired for the current round (M4-14).
@@ -87,6 +94,7 @@ public sealed class SuspicionController : IUpdatable
 
         if (isDetected)
         {
+            _timeSinceLastDetected = 0f;
             float rawRate = _playerController.IsCrouching
                 ? CrouchingAccumulationRate
                 : StandingAccumulationRate;
@@ -100,8 +108,13 @@ public sealed class SuspicionController : IUpdatable
         }
         else
         {
-            float rate = float.IsFinite(RecoveryRate) ? MathF.Max(0f, RecoveryRate) : 0f;
-            Suspicion = Math.Clamp(Suspicion - (rate * deltaTime), MinSuspicion, MaxSuspicion);
+            _timeSinceLastDetected += deltaTime;
+            float grace = float.IsFinite(RecoveryGraceDuration) ? MathF.Max(0f, RecoveryGraceDuration) : 0f;
+            if (_timeSinceLastDetected >= grace)
+            {
+                float rate = float.IsFinite(RecoveryRate) ? MathF.Max(0f, RecoveryRate) : 0f;
+                Suspicion = Math.Clamp(Suspicion - (rate * deltaTime), MinSuspicion, MaxSuspicion);
+            }
         }
 
         if (!HasTriggeredLoss && Suspicion >= MaxSuspicion)
@@ -120,5 +133,6 @@ public sealed class SuspicionController : IUpdatable
         Suspicion = MinSuspicion;
         MaxSuspicionReached = MinSuspicion;
         HasTriggeredLoss = false;
+        _timeSinceLastDetected = 0f;
     }
 }

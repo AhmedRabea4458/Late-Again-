@@ -1,7 +1,8 @@
 # Late Again! — 2D Classroom Stealth Game
 
 **Course:** IT381 – Computer Graphics  
-**Tech Stack:** C# (.NET 9) · OpenTK 4.8.2 · OpenGL 3.3 Core Profile
+**Version:** `release/v1.0`  
+**Tech Stack:** C# (.NET 9.0) · OpenTK 4.8.2 · OpenGL 3.3 Core Profile · OpenAL / WinMM Audio
 
 **Late Again!** is a 2D classroom stealth game built from scratch on an OpenGL 3.3 Core Profile vertex-color rendering pipeline. You play a student sneaking in late through the back-left classroom door who must navigate around desks and chairs, time the teacher's lecture/scanning cycle, crouch to reduce detection, throw crumpled paper balls to create distractions, and reach the highlighted empty target chair at the back-right before the Suspicion Meter hits **100%**.
 
@@ -11,7 +12,8 @@
 
 - **.NET 9.0 SDK** (`9.0.x` or newer — verify with `dotnet --version`)
 - **Desktop GPU & Driver** supporting **OpenGL 3.3 Core Profile** (Windows 10/11, Linux x64, or macOS)
-- **OpenTK 4.8.2** (automatically restored via NuGet from `LateAgain.csproj`)
+- **OpenTK 4.8.2** (automatically restored via NuGet from `LateAgain.csproj`; zero additional NuGet packages required)
+- **Audio:** Optional native OpenAL runtime (`openal32.dll` / `soft_oal.dll`). On Windows without OpenAL installed, `AudioManager` automatically falls back to built-in `winmm.dll` (`waveOut`), or runs silently if no audio hardware is available.
 
 ---
 
@@ -27,7 +29,7 @@ dotnet build --no-incremental
 dotnet run
 ```
 
-On startup, the console prints the negotiated OpenGL version, major/minor numbers, GPU vendor, and renderer string, and opens a `1000x600` window at the **Main Menu** overlay.
+On startup, the console prints the negotiated OpenGL version, major/minor numbers, GPU vendor/renderer, and active audio backend (`OpenAL`, `WinMM`, or `Silent`), then opens a `1000x600` window at the **Main Menu** overlay.
 
 ---
 
@@ -37,14 +39,15 @@ On startup, the console prints the negotiated OpenGL version, major/minor number
 |---|---|---|
 | `Enter` / `Space` / **Left Click** `[START GAME]` | Main Menu | Start a new round (`MainMenu -> Playing`) |
 | `W` `A` `S` `D` | Playing | Move student (Up, Left, Down, Right; normalized diagonals) |
-| `Left Ctrl` *(hold)* | Playing | Crouch (`0.6x` movement speed; suspicion rises at `4%/s` instead of `10%/s`) |
-| **Mouse Cursor** + **Left Click** | Playing | Aim and throw a paper ball toward cursor (`5` throws per round) |
-| `Esc` | Playing | Pause round (`Playing -> Paused`) |
-| `Esc` / `Enter` / **Left Click** `[RESUME]` | Paused | Resume round (`Paused -> Playing`) |
-| `R` / **Left Click** `[RESTART]` | Paused / Won / Lost | Restart round with fresh timer, suspicion, and paper supply |
+| `Left Ctrl` *(hold)* | Playing | Crouch (`0.6x` movement speed; suspicion rises at `12%/s` instead of `30%/s`) |
+| **Mouse Cursor** + **Left Click** | Playing | Aim crosshair reticle and throw a paper ball (`5` throws per round) |
+| `M` | Any | Toggle audio mute / unmute (`[M] AUDIO` / `[M] MUTED` HUD badge) |
+| `Esc` | Playing | Pause round (`Playing -> Paused`; pauses BGM preserving offset) |
+| `Esc` / `Enter` / **Left Click** `[RESUME]` | Paused | Resume round (`Paused -> Playing`; resumes BGM) |
+| `R` / **Left Click** `[RESTART]` | Paused / Won / Lost | Restart round with fresh timer, suspicion, paper supply, and BGM |
 | `Enter` | Won / Lost | Play Again / Try Again (`RestartGame()`) |
 | `Q` (or `Esc` in Main Menu / Won / Lost) | Menus / Overlays | Exit application cleanly |
-| Window Close (`X` / `Alt+F4`) | Any | Release OpenGL resources and close window |
+| Window Close (`X` / `Alt+F4`) | Any | Release OpenGL & audio resources and close window |
 
 ---
 
@@ -54,28 +57,31 @@ Simulation and rendering are strictly separated: gameplay controllers mutate sta
 
 ```text
 LateAgain/
-├── Program.cs                        # GameWindow lifecycle, clamped DeltaTime (<= 0.1s), viewport & GL cleanup
+├── Program.cs                        # GameWindow lifecycle, clamped DeltaTime (<= 0.1s), viewport, M mute, cleanup
 ├── GameState.cs / GameStateManager.cs# Authoritative state machine (MainMenu, Playing, Paused, Won, Lost)
+├── assets/audio/                     # Bundled PCM WAV audio assets (copied to output via LateAgain.csproj)
+├── Audio/
+│   └── AudioManager.cs               # OpenAL primary + Windows WinMM fallback + silent fallback, WAV decoder
 ├── Shaders/
 │   ├── vertex.glsl                   # #version 330 core: aPosition (loc 0), aColor (loc 1), uniform mat3 uModel
-│   └── fragment.glsl                 # Interpolated per-vertex RGB output
+│   └── fragment.glsl                 # Opaque interpolated per-vertex RGB output (alpha = 1.0)
 ├── Graphics/
 │   ├── ShaderProgram.cs              # GLSL compilation, linking, cached uniform location uploads, Dispose
 │   ├── Geometry.cs                   # VAO/VBO wrapper, PositionColorLayout (X,Y,R,G,B), GL error checks
 │   ├── Primitives2D.cs               # Reusable line, circle (filled/outlined), and midpoint ellipse generators
 │   └── Transform2D.cs                # Row-vector 2D affine matrices (Translation, Rotation, Scale, Shear, Around)
 ├── Scene/
-│   ├── ClassroomLayout.cs            # Normalized [-1, 1]^2 world coordinates, furniture layout, ScreenToWorld
-│   ├── GameScene.cs                  # Scene object registry, IUpdatable dispatch, back-to-front render order
+│   ├── ClassroomLayout.cs            # Normalized [-1, 1]^2 world coordinates, furniture layout, TryScreenToWorld
+│   ├── GameScene.cs                  # Scene object registry, IUpdatable dispatch, 8-layer back-to-front render
 │   ├── CollisionService.cs           # Playable-area boundary clamping & axis-separated obstacle sliding
 │   ├── PlayerInputController.cs      # Keyboard/mouse sampling & safe mouse-to-world conversion
 │   ├── PlayerController.cs           # DeltaTime WASD movement, facing sign, and crouch modifier
 │   ├── PaperProjectile.cs            # Reusable projectile state, bounds, Activate / Deactivate / Reset
 │   ├── PaperThrowController.cs       # Aim normalization, single-click launch latch, sub-stepped impact, supply
 │   ├── DistractionEvent.cs           # Immutable impact payload (ImpactPosition, DurationSeconds, TargetId)
-│   ├── TeacherController.cs          # Timed Teaching (3.0s) / Scanning (4.0s) cycle & distraction investigation (2.5s)
+│   ├── TeacherController.cs          # Teaching (3.0s) / Scanning (4.0s), smooth turning, investigation (2.5s)
 │   ├── PlayerVisibilityDetector.cs   # Range (1.1 units) & forward-hemisphere dot-product visibility check
-│   ├── SuspicionController.cs        # Suspicion accumulation, crouch reduction, recovery (25%/s), 100% Lose trigger
+│   ├── SuspicionController.cs        # 30%/s stand, 12%/s crouch, 0.75s grace, 6%/s decay, 100% Lose trigger
 │   ├── WinConditionController.cs     # Single-shot AABB overlap detection with the empty TargetChair
 │   ├── GameplayTimer.cs              # Active-play elapsed timer & mm:ss formatting
 │   ├── ScoreCalculator.cs            # Deterministic end-of-round score calculation & clamping (>= 0)
@@ -83,21 +89,31 @@ LateAgain/
 └── UI/
     ├── PixelFont5x7.cs               # Built-in 5x7 bitmap glyph table for crisp zero-texture text
     ├── UiRenderer.cs                 # Single-VAO DynamicDraw 2D batch renderer for panels, bars, buttons, text
-    └── GameUiOverlay.cs              # Main Menu, top HUD, high-suspicion edge alert, Pause, and Win/Lose screens
+    └── GameUiOverlay.cs              # Main Menu, top HUD, aim reticle, mute badge, Pause, and Win/Lose screens
 ```
-
-### Key Subsystems
-- **`GameStateManager`:** Enforces valid transitions between `MainMenu`, `Playing`, `Paused`, `Won`, and `Lost`, broadcasting `StateChanged` and `RoundRestarted` so round systems reset atomically.
-- **`CollisionService`:** Clamps the player's full AABB (`0.072 x 0.100`) inside `PlayableBounds` across all four walls and resolves movement against 12 solid furniture obstacles (7 desks + 5 non-target chairs) with sub-stepping while leaving `TargetChair` (`Chair_R2C3_Target`) reachable.
-- **`PaperThrowController` & `TeacherController`:** Left Click launches a sub-stepped `PaperProjectile` from a 5-ball round supply. First contact with furniture, the blackboard, window, door, or perimeter walls deactivates the projectile and dispatches one `DistractionEvent`, interrupting the teacher into `InvestigatingDistraction` for `2.5s` before restoring the interrupted `Teaching`/`Scanning` timer.
-- **`WinConditionController` & `ScoreCalculator`:** Reaching `TargetChair` triggers `Won` once; `100%` suspicion triggers `Lost` once. `ScoreCalculator` finalizes `Base(1000) + WinBonus(500) - 10*Time - 5*MaxSuspicion - 50*Throws` (clamped `>= 0`).
-- **OpenGL 3.3 Pipeline, HUD & Idempotent Cleanup:** All world geometry and the single-draw-call 2D `GameUiOverlay` share `ShaderProgram` and `PositionColorLayout`. `Game.ReleaseGraphicsResources` unbinds `VAO`/`VBO`/`Program` while the context is current and disposes every renderer and shader exactly once across `OnUnload` and `Dispose(bool)`.
 
 ---
 
-## 5. Known Limitations
+## 5. Implemented Features & Bonuses
 
-1. **Immediate Teacher Facing & Position Snap:** When the teacher switches between `Scanning` sectors or finishes `InvestigatingDistraction` and restores the interrupted `Teaching`/`Scanning` state, `FacingDirection`/`VisionDirection` and `Position` snap immediately to the target state rather than interpolating smoothly over time. Additionally, `TeacherRenderer` flips horizontally based on `FacingDirection.X < 0`, so the center scan vector `(0, -1)` keeps the right-facing sprite silhouette while `VisionDirection` points straight down (`-Y`).
-2. **Geometric Half-Plane Vision (No Desk Raycast Occlusion or Drawn Cone):** `PlayerVisibilityDetector` checks radial distance (`<= 1.1` world units) and forward half-plane angle (`dot > 0`) without desk line-of-sight occlusion; visual vision-cone rendering (`B-05`) was deferred with the optional M7 bonus backlog.
-3. **Full-Viewport Aspect Scaling on Non-5:3 Window Resizes:** Resizing away from the default `1000x600` (`5:3`) ratio stretches the classroom world proportionally across `GL.Viewport` rather than letterboxing, though `ClassroomLayout.TryScreenToWorld` and `UiRenderer` scale with live `ClientSize` so mouse aiming and UI text remain aligned.
-4. **Opaque Vertex-Color UI Cards:** `Shaders/fragment.glsl` outputs opaque RGB (`alpha = 1.0`), so menu/pause/result overlays render as solid framed cards over the classroom backdrop rather than translucent alpha-blended panels.
+- **Audio & Multimedia Bonus (`Audio/AudioManager.cs`):**
+  - OpenTK `OpenTK.Audio.OpenAL` primary backend, automatic Windows `winmm.dll` (`waveOut`) multi-voice fallback, and silent no-op fallback if hardware or files are missing.
+  - Bundled WAV assets copied via `Assets\**\*` (`CopyToOutputDirectory=PreserveNewest`) and resolved relative to `AppContext.BaseDirectory` (case-insensitive matching for `assets/audio/`).
+  - Automatic PCM16 WAV decoding (supports 8/16/24/32-bit PCM & 32-bit float; downsamples `> 48 kHz` rates like `sfx_win.wav` to `48 kHz`).
+  - `bgm_loop.wav` loops during `Playing`, pauses cleanly on `Paused` (preserving playback offset), and resets on `MainMenu`/`Won`/`Lost`/`RoundRestarted`.
+  - Event-linked SFX for paper throw (`ProjectileLaunched`), impact (`DistractionCreated`), teacher alert (`InvestigationAlerted` with cooldown guard), UI clicks, pause toggle, win, and loss.
+  - High-suspicion danger loop (`sfx_suspicion_danger.wav`) plays strictly while `Playing && Suspicion >= 70%`.
+  - Global `M` mute toggle with live HUD/overlay `[M] AUDIO` / `[M] MUTED` badge.
+- **Gameplay & Interactive UI:** State-driven `MainMenu`, `Paused`, `Won`, and `Lost` overlays with hoverable buttons, deterministic `ScoreCalculator`, live mouse aim reticle (`DrawAimReticle`), `CollisionService` AABB boundary clamping & 12-obstacle sliding, smooth angular teacher turning (`4.5 rad/s`), and grace-windowed suspicion tuning (`0.75s`).
+- **Performance & Stability:** Unit-mesh geometry reuse across all 7 desks and 6 chairs, single-draw-call batched `UiRenderer` with `PixelFont5x7`, `MaxDeltaTimeSeconds = 0.1f` spike clamping, window/DPI resize & minimized `(0x0)` guards, and idempotent OpenGL/OpenAL resource disposal with constructor rollback.
+
+---
+
+## 6. Explicit Scope Exclusions & Limitations
+
+The following features are **intentionally not implemented** in `v1.0`:
+- **No textures, sprite sheets, or external font files** (procedural vertex-color geometry + `PixelFont5x7` only).
+- **No alpha blending/transparency, dynamic lighting, shadows, day/night mode, parallax, or multi-pass shaders** (`Shaders/fragment.glsl` outputs opaque `vec4(vColor, 1.0)`).
+- **No rigid-body physics, gravity, friction, bounce physics, or particle systems** (2D kinematic AABB collision only).
+- **No multiple levels, difficulty selector, drag & drop, camera pan/zoom, or desk raycast vision occlusion.**
+- **Full-viewport stretch on non-`5:3` resizes:** Classroom geometry scales across `GL.Viewport`, while `ClassroomLayout.TryScreenToWorld` and `UiRenderer` keep mouse aiming and UI text aligned dynamically.

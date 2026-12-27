@@ -98,6 +98,11 @@ public sealed class PaperThrowController : IUpdatable
     public int TotalImpactsRecorded { get; private set; }
 
     /// <summary>
+    /// Raised once whenever a paper projectile is validly launched (M5-04).
+    /// </summary>
+    public event Action? ProjectileLaunched;
+
+    /// <summary>
     /// Raised once whenever an active paper projectile hits a valid classroom surface or obstacle (M5-07).
     /// </summary>
     public event Action<DistractionEvent>? DistractionCreated;
@@ -246,6 +251,7 @@ public sealed class PaperThrowController : IUpdatable
         RemainingPaperCount--;
         ThrowsUsed++;
         _impactTriggeredForActiveThrow = false;
+        ProjectileLaunched?.Invoke();
         return true;
     }
 

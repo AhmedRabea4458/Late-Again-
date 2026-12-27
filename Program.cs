@@ -6,6 +6,7 @@ using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using OpenTK.Graphics.OpenGL4;
+using LateAgain.Audio;
 using LateAgain.Graphics;
 using LateAgain.Scene;
 using LateAgain.UI;
@@ -27,13 +28,24 @@ public class Game : GameWindow
     /// </summary>
     public const Keys RestartRoundKey = Keys.R;
 
+    /// <summary>
+    /// Keyboard key used to toggle audio mute/unmute without altering gameplay state.
+    /// </summary>
+    public const Keys MuteToggleKey = Keys.M;
+
     private readonly List<IUpdatable> updatables = new();
 
     private ShaderProgram? shader;
     private GameScene? scene;
     private GameUiOverlay? uiOverlay;
+    private AudioManager? audioManager;
     private string _lastHudTitle = string.Empty;
     private bool _graphicsResourcesReleased;
+
+    /// <summary>
+    /// Gets whether audio output is currently muted.
+    /// </summary>
+    public bool IsAudioMuted => audioManager?.IsMuted ?? false;
 
     /// <summary>
     /// Gets whether OpenGL scene and shader resources owned by this window have been released (M6-08).
@@ -218,9 +230,13 @@ public class Game : GameWindow
             RegisterUpdatable(scene);
 
             uiOverlay = new GameUiOverlay();
+
+            audioManager = new AudioManager();
+            audioManager.Attach(StateManager, scene);
+
             UpdateWindowHudTitle();
 
-            Console.WriteLine("Shader compiled and linked, classroom GameScene and UI overlay initialized.");
+            Console.WriteLine("Shader compiled and linked, classroom GameScene, UI overlay, and AudioManager initialized.");
         }
         catch
         {
@@ -242,6 +258,11 @@ public class Game : GameWindow
         float deltaTime = ComputeDeltaTimeSeconds(args.Time);
         LastDeltaTime = deltaTime;
 
+        if (KeyboardState.IsKeyPressed(MuteToggleKey))
+        {
+            audioManager?.ToggleMute();
+        }
+
         bool isMinimized = WindowState == WindowState.Minimized;
         bool hasValidClientArea = !isMinimized && ClientSize.X > 0 && ClientSize.Y > 0;
 
@@ -254,6 +275,10 @@ public class Game : GameWindow
             if (KeyboardState.IsKeyPressed(PauseResumeKey))
             {
                 stateTransitionedThisFrame = TogglePause();
+                if (stateTransitionedThisFrame)
+                {
+                    audioManager?.PlayPauseToggle();
+                }
             }
         }
         else if (uiOverlay is not null)
@@ -273,6 +298,7 @@ public class Game : GameWindow
                     {
                         scene?.PlayerInput.Clear();
                         scene?.PaperThrowController.ClearInputLatch();
+                        audioManager?.PlayUiClick();
                     }
                     break;
 
@@ -282,11 +308,16 @@ public class Game : GameWindow
                     {
                         scene?.PlayerInput.Clear();
                         scene?.PaperThrowController.ClearInputLatch();
+                        audioManager?.PlayPauseToggle();
                     }
                     break;
 
                 case UiAction.RestartRound:
                     stateTransitionedThisFrame = RestartRound();
+                    if (stateTransitionedThisFrame)
+                    {
+                        audioManager?.PlayUiClick();
+                    }
                     break;
 
                 case UiAction.ExitGame:
@@ -314,6 +345,7 @@ public class Game : GameWindow
             UpdateScene(deltaTime);
         }
 
+        audioManager?.Update(deltaTime, CurrentState, scene?.Suspicion ?? 0f);
         UpdateWindowHudTitle();
     }
 
@@ -324,20 +356,21 @@ public class Game : GameWindow
             return;
         }
 
+        string muteSuffix = IsAudioMuted ? " | Muted" : string.Empty;
         string formattedTime = scene.GameplayTimer.FormatElapsedTime();
         string nextTitle = CurrentState switch
         {
             GameState.MainMenu =>
-                "Late Again! | MAIN MENU | Enter / Click: Start Game | Esc: Exit",
+                $"Late Again! | MAIN MENU{muteSuffix} | Enter / Click: Start Game | M: Mute | Esc: Exit",
             GameState.Paused =>
-                $"Late Again! | PAUSED | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
-                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Resume | R: Restart",
+                $"Late Again! | PAUSED{muteSuffix} | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
+                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Resume | R: Restart | M: Mute",
             GameState.Won or GameState.Lost =>
-                $"Late Again! | {(CurrentState == GameState.Won ? "WON" : "LOST")} | Score: {scene.FinalScore ?? 0} | " +
+                $"Late Again! | {(CurrentState == GameState.Won ? "WON" : "LOST")}{muteSuffix} | Score: {scene.FinalScore ?? 0} | " +
                 $"Time: {formattedTime} | Max Suspicion: {scene.MaxSuspicionReached:0}% | Throws: {scene.PaperThrowsUsed} | R: Restart",
             _ =>
                 $"Late Again! | Paper: {scene.RemainingPaperCount}/{scene.StartingPaperCount} | " +
-                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}% | Esc: Pause"
+                $"Time: {formattedTime} | Suspicion: {scene.Suspicion:0}%{muteSuffix} | M: Mute | Esc: Pause"
         };
 
         if (!string.Equals(nextTitle, _lastHudTitle, StringComparison.Ordinal))
@@ -368,7 +401,7 @@ public class Game : GameWindow
         {
             shader.Use();
             scene.Render(shader);
-            uiOverlay?.Render(shader, CurrentState, scene, ClientSize);
+            uiOverlay?.Render(shader, CurrentState, scene, ClientSize, IsAudioMuted);
         }
 
         SwapBuffers();
@@ -428,6 +461,10 @@ public class Game : GameWindow
 
         _graphicsResourcesReleased = true;
         updatables.Clear();
+
+        AudioManager? audioToDispose = audioManager;
+        audioManager = null;
+        audioToDispose?.Dispose();
 
         GameUiOverlay? uiToDispose = uiOverlay;
         uiOverlay = null;

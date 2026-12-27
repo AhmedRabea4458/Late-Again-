@@ -120,6 +120,11 @@ public sealed class TeacherController : IUpdatable
     /// </summary>
     public float MaxVisionRange { get; set; } = DefaultMaxVisionRange;
 
+    /// <summary>
+    /// Raised when the teacher receives a valid distraction and enters or refreshes <see cref="TeacherState.InvestigatingDistraction"/>.
+    /// </summary>
+    public event Action<DistractionEvent>? InvestigationAlerted;
+
     public TeacherController(IReadOnlyList<Vector2>? scanningDirections = null)
     {
         _scanningDirections = CopyValidDirections(scanningDirections ?? DefaultScanningDirections);
@@ -259,10 +264,12 @@ public sealed class TeacherController : IUpdatable
         {
             StateElapsedTime = 0f;
             SetTargetFacingDirection(_distractionTarget - Position);
+            InvestigationAlerted?.Invoke(distractionEvent);
             return;
         }
 
         TransitionTo(TeacherState.InvestigatingDistraction);
+        InvestigationAlerted?.Invoke(distractionEvent);
     }
 
     /// <summary>

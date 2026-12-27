@@ -182,7 +182,8 @@ public sealed class GameUiOverlay : IDisposable
         ShaderProgram shader,
         GameState currentState,
         GameScene scene,
-        Vector2i clientSize)
+        Vector2i clientSize,
+        bool isMuted = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(shader);
@@ -194,24 +195,28 @@ public sealed class GameUiOverlay : IDisposable
         {
             case GameState.MainMenu:
                 DrawMainMenuScreen();
+                DrawOverlayMuteBadge(isMuted);
                 break;
 
             case GameState.Playing:
                 DrawHighSuspicionPerimeterFeedback(scene);
                 DrawAimReticle(scene);
-                DrawInGameHud(scene);
+                DrawInGameHud(scene, isMuted);
                 break;
 
             case GameState.Paused:
                 DrawPauseScreen(scene);
+                DrawOverlayMuteBadge(isMuted);
                 break;
 
             case GameState.Won:
                 DrawResultScreen(scene, isWin: true);
+                DrawOverlayMuteBadge(isMuted);
                 break;
 
             case GameState.Lost:
                 DrawResultScreen(scene, isWin: false);
+                DrawOverlayMuteBadge(isMuted);
                 break;
         }
 
@@ -299,7 +304,7 @@ public sealed class GameUiOverlay : IDisposable
             color: new Vector3(0.95f, 0.84f, 0.44f));
     }
 
-    private void DrawInGameHud(GameScene scene)
+    private void DrawInGameHud(GameScene scene, bool isMuted)
     {
         // Top HUD bar occupies Y in [0.885, 1.00], above the classroom blackboard/door/window/clock.
         AxisAlignedBox hudBar = new(new Vector2(-1.00f, 0.885f), new Vector2(1.00f, 1.00f));
@@ -395,11 +400,11 @@ public sealed class GameUiOverlay : IDisposable
         string timeText = $"TIME {scene.GameplayTimer.FormatElapsedTime()}";
         _uiRenderer.DrawText(
             timeText,
-            new Vector2(0.11f, HudTextTopY),
+            new Vector2(0.08f, HudTextTopY),
             HudTextScale,
             new Vector3(0.76f, 0.92f, 1.00f));
 
-        // 4. Live score indicator read from ScoreCalculator + Pause key hint.
+        // 4. Live score indicator read from ScoreCalculator + Mute & Pause key hints.
         int liveScore = scene.FinalScore ?? scene.ScoreCalculator.Calculate(
             scene.ElapsedGameplayTimeSeconds,
             scene.MaxSuspicionReached,
@@ -408,15 +413,48 @@ public sealed class GameUiOverlay : IDisposable
 
         _uiRenderer.DrawText(
             $"SCORE {liveScore}",
-            new Vector2(0.36f, HudTextTopY),
+            new Vector2(0.30f, HudTextTopY),
             HudTextScale,
             new Vector3(0.98f, 0.88f, 0.44f));
 
+        string muteLabel = isMuted ? "[M] MUTED" : "[M] AUDIO";
+        Vector3 muteColor = isMuted
+            ? new Vector3(0.96f, 0.52f, 0.46f)
+            : new Vector3(0.58f, 0.84f, 0.72f);
+
+        _uiRenderer.DrawText(
+            muteLabel,
+            new Vector2(0.53f, HudTextTopY),
+            0.0039f,
+            muteColor);
+
         _uiRenderer.DrawText(
             "[ESC] PAUSE",
-            new Vector2(0.74f, HudTextTopY),
-            0.0040f,
+            new Vector2(0.75f, HudTextTopY),
+            0.0039f,
             new Vector3(0.68f, 0.74f, 0.86f));
+    }
+
+    private void DrawOverlayMuteBadge(bool isMuted)
+    {
+        AxisAlignedBox badgeBounds = new(new Vector2(0.68f, 0.89f), new Vector2(0.97f, 0.97f));
+        Vector3 border = isMuted
+            ? new Vector3(0.92f, 0.46f, 0.42f)
+            : new Vector3(0.42f, 0.68f, 0.58f);
+        Vector3 textColor = isMuted
+            ? new Vector3(0.98f, 0.58f, 0.52f)
+            : new Vector3(0.72f, 0.92f, 0.82f);
+
+        _uiRenderer.DrawPanel(
+            badgeBounds,
+            bottomColor: new Vector3(0.10f, 0.12f, 0.19f),
+            topColor: new Vector3(0.15f, 0.18f, 0.27f),
+            borderColor: border,
+            borderThickness: 0.005f,
+            drawShadow: false);
+
+        string label = isMuted ? "[M] MUTED" : "[M] AUDIO ON";
+        _uiRenderer.DrawCenteredText(label, badgeBounds.Center.X, 0.944f, 0.0038f, textColor);
     }
 
     /// <summary>
